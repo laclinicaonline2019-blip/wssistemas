@@ -167,6 +167,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::post('/sistema/auditoria/conferir-ancora', [Admin\SystemController::class, 'auditAnchorCheck'])->middleware('throttle:20,1')->name('system.audit.anchor_check');
         Route::post('/sistema/migrar', [Admin\SystemController::class, 'migrate'])->middleware('throttle:5,1')->name('system.migrate');
         Route::post('/sistema/configuracoes', [Admin\SystemController::class, 'settings'])->name('system.settings');
+        Route::post('/sistema/whatsapp-oficial', [Admin\SystemController::class, 'whatsappNumber'])->middleware('throttle:20,1')->name('system.whatsapp_number');
 
         // Atualizações pelo painel (permitidas durante o modo de manutenção — ver bootstrap/app.php)
         Route::get('/atualizacoes', [Admin\UpdateController::class, 'index'])->name('updates');

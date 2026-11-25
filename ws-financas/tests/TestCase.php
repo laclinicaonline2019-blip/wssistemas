@@ -24,6 +24,7 @@ abstract class TestCase extends BaseTestCase
         (new PlanSeeder)->run();
         config(['wsf.security.account_admin_2fa' => false, 'wsf.security.platform_admin_2fa' => false]);
         WhatsAppClient::$sent = [];
+        \App\Services\WhatsApp\OfficialNumber::flush();
     }
 
     /** @return array{0: Account, 1: User, 2: list<Company>} */

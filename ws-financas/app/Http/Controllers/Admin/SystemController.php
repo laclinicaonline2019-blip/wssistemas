@@ -14,6 +14,7 @@ use App\Services\BackupService;
 use App\Services\Health;
 use App\Services\MailDelivery;
 use App\Services\WhatsApp\WebhookDiagnostics;
+use App\Services\WhatsApp\OfficialNumber;
 use App\Services\WhatsApp\WhatsAppClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -41,6 +42,7 @@ class SystemController extends Controller
             'mail' => ['config' => self::mailReport(), 'last' => Cache::get(MailDelivery::LAST_KEY)],
             'wa' => ['config' => app(WhatsAppClient::class)->configReport(), 'events' => WebhookDiagnostics::recent(40),
                 'webhook' => rtrim((string) config('app.url'), '/').'/webhooks/whatsapp',
+                'official' => OfficialNumber::get(),
                 'last' => WhatsappMessage::query()->orderByDesc('created_at')->orderByDesc('id')->limit(15)->get(['created_at', 'direction', 'status', 'intent'])]]);
     }
 
@@ -152,6 +154,28 @@ class SystemController extends Controller
         $audit->log('plataforma.migrar', null, ['backup' => basename($b['file']), 'saida' => mb_substr($out, 0, 500)]);
 
         return back()->with('ok', 'Migrações aplicadas (backup '.basename($b['file']).' feito antes).');
+    }
+
+    /** Número oficial do WhatsApp (um para todos os clientes), desta instalação — homologação e produção têm o seu. */
+    public function whatsappNumber(Request $request, AuditLogger $audit): RedirectResponse
+    {
+        $request->validate(['numero' => ['nullable', 'string', 'max:30']], ['numero.max' => 'Número muito longo.']);
+        $raw = trim((string) $request->input('numero', ''));
+        if ($request->input('acao') === 'remover' || $raw === '') {
+            OfficialNumber::save(null);
+            $audit->log('plataforma.whatsapp_oficial', null, ['numero' => null]);
+            $now = OfficialNumber::get();
+
+            return back()->with('ok', 'Número oficial removido do painel.'.($now ? ' Em uso agora o do .env: '.$now['display'].'.' : ' Os clientes verão o aviso de número não configurado.'));
+        }
+        $digits = OfficialNumber::normalize($raw);
+        if (! $digits) {
+            return back()->withInput()->with('error', 'Número inválido. Informe com DDI e DDD, ex.: +55 (11) 98765-4321.');
+        }
+        OfficialNumber::save($digits);
+        $audit->log('plataforma.whatsapp_oficial', null, ['numero' => OfficialNumber::format($digits)]);
+
+        return back()->with('ok', 'Número oficial do WhatsApp salvo: '.OfficialNumber::format($digits).'. Já aparece para os clientes.');
     }
 
     public function settings(Request $request, AuditLogger $audit): RedirectResponse

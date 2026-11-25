@@ -49,7 +49,7 @@ class PageController extends Controller
                 'relatoriosAvancados' => (bool) $plan?->has('advanced_reports'),
                 'ia' => (bool) $plan?->has('ai') && config('wsf.ai.mode') !== 'off' && (string) config('services.anthropic.key') !== '',
                 'whatsapp' => (bool) $plan?->has('whatsapp'),
-                'whatsappNumero' => config('services.whatsapp.display_number'),
+                'whatsappNumero' => \App\Services\WhatsApp\OfficialNumber::display(),
                 'podeLancar' => Permissions::can('financeiro.lancar') && $account->canWrite(),
                 'podeExportar' => Permissions::can('relatorios.exportar'),
                 'bloqueado' => ! $account->canWrite(),

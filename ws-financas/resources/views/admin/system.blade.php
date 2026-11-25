@@ -60,6 +60,24 @@
       @endif
       <form method="post" action="{{ route('admin.system.mail_test') }}">@csrf<button class="btn sm" type="submit">Enviar e-mail de teste para {{ auth()->user()->email }}</button></form>
     </div>
+    <form class="card" method="post" action="{{ route('admin.system.whatsapp_number') }}" id="whatsapp-oficial">@csrf
+      <h3>WhatsApp oficial do WS Finanças em Dia</h3>
+      <p class="small mt0">Um único número atende todos os clientes (cada cliente é reconhecido pelo celular autorizado; dados e permissões continuam separados).
+        Os clientes veem este número e os botões "Validar pelo WhatsApp" e "Abrir assistente financeiro no WhatsApp".
+        Vale só para <b>esta instalação</b> ({{ config('wsf.stage') === 'production' ? 'produção' : 'homologação/testes' }}) — homologação e produção têm cada uma o seu.</p>
+      @if ($wa['official'])
+        <p class="small mt0">Em uso: <b>{{ $wa['official']['display'] }}</b> <span class="muted">({{ $wa['official']['source'] === 'painel' ? 'cadastrado aqui' : 'vindo do .env, WHATSAPP_DISPLAY_NUMBER' }})</span>
+          · <a href="https://wa.me/{{ $wa['official']['digits'] }}" target="_blank" rel="noopener">testar o link</a></p>
+      @else
+        <div class="banner warn"><span>Nenhum número oficial configurado: os clientes veem um aviso e nenhum link de WhatsApp é gerado.</span></div>
+      @endif
+      <div class="form">
+        <div class="field"><label for="wa-num">Número com DDI e DDD</label><input id="wa-num" name="numero" inputmode="tel" maxlength="30" placeholder="+55 (11) 98765-4321" value="{{ old('numero', $wa['official'] && $wa['official']['source'] === 'painel' ? $wa['official']['display'] : '') }}"></div>
+      </div>
+      <p class="small muted mt0">Use o mesmo número cadastrado na Meta (o do WHATSAPP_PHONE_NUMBER_ID desta instalação).</p>
+      <div class="formacts"><button class="btn primary" type="submit" name="acao" value="salvar">Salvar número</button>
+        @if ($wa['official'] && $wa['official']['source'] === 'painel')<button class="btn" type="submit" name="acao" value="remover">Remover</button>@endif</div>
+    </form>
     <div class="card"><h3>WhatsApp — diagnóstico</h3>
       <p class="small mt0">Webhook: <code>{{ $wa['webhook'] }}</code> (exatamente assim na Meta, sem barra no final). Os valores das chaves nunca são exibidos.</p>
       <div class="table-wrap"><table class="t small"><tbody>

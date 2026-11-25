@@ -9,6 +9,11 @@
     <noscript><button class="btn sm" type="submit">Ver</button></noscript>
   </span>
 </form>
+@php($waLink = $account->feature('whatsapp') ? \App\Services\WhatsApp\OfficialNumber::link('ajuda') : null)
+@if ($waLink && \App\Models\WhatsappContact::query()->where('active', true)->whereNotNull('verified_at')->exists())
+  <p><a class="btn primary" href="{{ $waLink }}" target="_blank" rel="noopener">💬 Abrir assistente financeiro no WhatsApp</a>
+    <span class="small muted">Lance e consulte pelo celular validado: "100 almoço", "Recebi 3500 de um cliente", "qual meu saldo?"</span></p>
+@endif
 @if (! $facts)
   <div class="card">Nenhuma entidade ativa.</div>
 @else

@@ -17,10 +17,11 @@ Em homologação use os modos simulados (`WHATSAPP_MODE=mock`, `BILLING_MODE=moc
    WHATSAPP_ACCESS_TOKEN=      # token permanente do usuário do sistema
    WHATSAPP_APP_SECRET=        # Configurações do app → Básico → Chave secreta
    WHATSAPP_VERIFY_TOKEN=      # gerado pelo instalador
-   WHATSAPP_DISPLAY_NUMBER="(11) 9xxxx-xxxx"
+   WHATSAPP_DISPLAY_NUMBER="(11) 9xxxx-xxxx"   # opcional desde a 1.1.8 (ver abaixo)
    ```
+   **1.1.8:** o número oficial exibido aos clientes é cadastrado em *Proprietário → Sistema e backups → WhatsApp oficial* (fica no banco de cada instalação: homologação e produção têm o seu). Sem cadastro, vale `WHATSAPP_DISPLAY_NUMBER`. Sem nenhum dos dois, o cliente vê um aviso e nenhum link é gerado.
 5. Webhook do app → URL `https://app.seudominio.com.br/webhooks/whatsapp`, token de verificação = `WHATSAPP_VERIFY_TOKEN`; assine o campo **messages**.
-6. Teste: cadastre seu celular em *Painel → WhatsApp*, envie do próprio celular o **código de validação** mostrado na tela e depois mande `ajuda`.
+6. Teste: cadastre seu celular em *Painel → WhatsApp* e, **no próprio celular**, toque em **Validar pelo WhatsApp** (abre a conversa com o código já escrito) e envie; depois use **Abrir assistente financeiro no WhatsApp**.
 
 **Validação do número (1.1.2):** cadastrar um número não basta — ele só lança e consulta depois que o **próprio celular** envia o código de 6 dígitos exibido ao administrador (válido 24 h, 5 tentativas, "gerar novo código" no painel; só o hash fica no banco). Isso prova a posse do número e evita que um erro de digitação entregue dados financeiros a um estranho. Números cadastrados antes da 1.1.2 continuam validados.
 

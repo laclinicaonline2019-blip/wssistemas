@@ -38,11 +38,15 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.7 1.1.1    # → dist/ws-financas-1.1.7.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.8 1.1.1    # → dist/ws-financas-1.1.8.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## Novidades da 1.1.8 (número oficial do WhatsApp)
+- Número oficial cadastrado pelo proprietário (*Sistema e backups → WhatsApp oficial*), exibido aos clientes; botões "Validar pelo WhatsApp" (mensagem com o código já preenchida) e "Abrir assistente financeiro no WhatsApp"; aviso claro quando não configurado.
+- Relatório: [docs/RELATORIO-1.1.8.md](docs/RELATORIO-1.1.8.md).
 
 ## Novidades da 1.1.7 (controle de gastos por entidade)
 - **Resumo** simplificado por CPF/CNPJ: receitas, despesas, saldo, comparação com o período anterior, metas, categorias, centros de custo e recomendações.

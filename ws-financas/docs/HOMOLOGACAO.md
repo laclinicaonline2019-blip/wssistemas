@@ -66,3 +66,10 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. *Resumo*: confira cada entidade (semana/mês, metas, categorias, centros de custo, recomendações).
 6. *Relatórios automáticos*: escolha semanal/mensal e canal. Para testar sem esperar a segunda-feira, no Cron Jobs do cPanel crie **uma execução única** de `php artisan wsf:reports semanal` (ou peça pelo WhatsApp: `relatório`).
 7. *Importar*: envie um extrato (OFX/CSV/Excel/PDF), confira a prévia e importe; reenvie o mesmo arquivo → tudo marcado como "já importada".
+
+## Atualização 1.1.8 (número oficial do WhatsApp) — homologação
+
+1. *Proprietário → Sistema e backups → WhatsApp oficial*: informe o número da homologação e use "testar o link".
+2. Cliente → *WhatsApp*: o número aparece; cadastre um celular; no celular, "Validar pelo WhatsApp" → enviar → "validado".
+3. Confira o botão "Abrir assistente financeiro no WhatsApp" (WhatsApp e Resumo) e mande `100 almoço`.
+4. Sem número cadastrado: o cliente vê o aviso e nenhum link aparece.

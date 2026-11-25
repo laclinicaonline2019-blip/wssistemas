@@ -720,7 +720,8 @@ class ControleDeGastosTest extends TestCase
         $svc = app(UpdateService::class);
         $id = strtolower((string) \Illuminate\Support\Str::ulid());
         mkdir($svc->runDir($id).'/anterior', 0777, true);
-        $svc->save(['id' => $id, 'status' => 'done', 'from' => '1.1.6', 'to' => trim((string) file_get_contents(base_path('VERSION'))), 'log' => [], 'user_id' => null, 'started_at' => now()->toIso8601String()]);
+        $installed = trim((string) file_get_contents(base_path('VERSION')));
+        $svc->save(['id' => $id, 'status' => 'done', 'from' => '1.1.6', 'to' => $installed, 'log' => [], 'user_id' => null, 'started_at' => now()->toIso8601String()]);
 
         $this->inAccount($a, fn () => Membership::query()->where('user_id', $u->id)->first()->update(['role' => 'financeiro', 'requires_approval' => true, 'approval_limit_cents' => null, 'cost_center_ids' => null]));
         $this->ctx()->runFor($a->id, fn () => app(FinanceService::class)->create($loja, ['tipo' => 'despesa', 'desc' => 'Pendente', 'valor_cents' => 1000, 'data' => '2026-11-18']), null, 'financeiro', $u->id);
@@ -731,7 +732,7 @@ class ControleDeGastosTest extends TestCase
         } catch (\App\Core\Support\BusinessRule $e) {
             $this->assertStringContainsString('pendente(s) de aprovação', $e->getMessage());
         }
-        $this->assertSame('1.1.7', trim((string) file_get_contents(base_path('VERSION'))));
+        $this->assertSame($installed, trim((string) file_get_contents(base_path('VERSION'))));   // nada foi revertido
         $this->assertFalse(is_file(storage_path('framework/down')));
     }
 }

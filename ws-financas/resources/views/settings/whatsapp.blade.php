@@ -6,15 +6,32 @@
 @if (! $plan?->has('whatsapp'))
   <div class="banner warn"><span>Seu plano não inclui o assistente no WhatsApp.</span>@if(can_do('assinatura.gerenciar'))<a class="btn sm" href="{{ route('billing.show') }}">Fazer upgrade</a>@endif</div>
 @endif
+@php($official = \App\Services\WhatsApp\OfficialNumber::get())
+@php($hasVerified = $list->contains(fn ($c) => $c->active && $c->verified()))
 <div class="card small">
-  <p class="mt0">Somente os números abaixo conseguem lançar ou consultar pelo WhatsApp oficial do WS Finanças{{ config('services.whatsapp.display_number') ? ' ('.config('services.whatsapp.display_number').')' : '' }}.
-  Um número ligado a um usuário segue as permissões dele (por exemplo, o contador só consulta as empresas autorizadas). Lembretes automáticos só são enviados a quem marcar a opção (regra da Meta).</p>
+  @if ($official)
+    <p class="mt0">📱 Número oficial do assistente: <b class="num" style="font-size:1.1em">{{ $official['display'] }}</b> — salve nos contatos como <b>WS Finanças em Dia</b>.</p>
+  @else
+    <div class="banner warn" role="status"><span>O número oficial do WhatsApp do WS Finanças em Dia ainda não foi configurado pela plataforma. Você pode cadastrar os celulares agora; a validação fica disponível assim que o número for informado. Em caso de dúvida: {{ config('wsf.brand.support_email') }}.</span></div>
+  @endif
+  <p class="mt0">Somente os números abaixo conseguem lançar ou consultar pelo WhatsApp oficial. Um número ligado a um usuário segue as permissões dele (por exemplo, o contador só consulta as empresas autorizadas). Lembretes automáticos só são enviados a quem marcar a opção (regra da Meta).</p>
+  @if ($official && $hasVerified && $plan?->has('whatsapp'))
+    <a class="btn primary" href="{{ \App\Services\WhatsApp\OfficialNumber::link('ajuda') }}" target="_blank" rel="noopener">💬 Abrir assistente financeiro no WhatsApp</a>
+    <span class="small muted">Abra no celular validado para lançar receitas e despesas e fazer consultas (ex.: "100 almoço", "qual meu saldo?").</span>
+  @endif
 </div>
 @if (session('wa_code'))
+  @php($code = session('wa_code')['code'])
   <div class="card" style="border:2px solid var(--brand,#0f6b4f)">
     <h3 class="mt0">Código de validação</h3>
-    <p class="mt0">Do celular que acabou de ser cadastrado, envie esta mensagem para o WhatsApp do WS Finanças{{ config('services.whatsapp.display_number') ? ' ('.config('services.whatsapp.display_number').')' : '' }}:</p>
-    <p style="font-size:2rem;font-weight:800;letter-spacing:.2em;margin:.2em 0" class="num">{{ substr(session('wa_code')['code'], 0, 3) }} {{ substr(session('wa_code')['code'], 3) }}</p>
+    <p style="font-size:2rem;font-weight:800;letter-spacing:.2em;margin:.2em 0" class="num">{{ substr($code, 0, 3) }} {{ substr($code, 3) }}</p>
+    @if ($official)
+      <p class="mt0">No <b>celular que acabou de ser cadastrado</b>, toque no botão: o WhatsApp abre a conversa com o número oficial <b>{{ $official['display'] }}</b> com a mensagem pronta — é só enviar.</p>
+      <a class="btn primary" href="{{ \App\Services\WhatsApp\OfficialNumber::link(\App\Services\WhatsApp\OfficialNumber::validationText($code)) }}" target="_blank" rel="noopener">✅ Validar pelo WhatsApp</a>
+      <p class="small muted">Se estiver no computador: abra o WhatsApp do celular cadastrado e envie o código acima para {{ $official['display'] }}.</p>
+    @else
+      <p class="mt0">Guarde este código: o número oficial do WhatsApp ainda não foi configurado pela plataforma. Quando estiver disponível, envie o código para ele — ou gere um novo código aqui.</p>
+    @endif
     <p class="small muted mt0">Válido por 24 horas e mostrado só agora. Enquanto o número não for validado, ele não consegue lançar nem consultar.</p>
   </div>
 @endif
