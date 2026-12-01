@@ -148,17 +148,16 @@ class ApiController extends Controller
         return response()->json($reports->period($this->scope($request), $from, $to, false));
     }
 
-    /** "Análise do Claude" do fechamento (o navegador manda o resumo já calculado na tela). */
+    /** "Análise da IA" do fechamento (o navegador manda o resumo já calculado na tela). */
     public function analysis(Request $request, AiInterpreter $ai): JsonResponse
     {
         $request->validate(['resumo' => ['required', 'string', 'max:6000']]);
         $account = $request->attributes->get('account');
-        $plan = $account->plan();
-        if (! $plan?->has('ai')) {
-            throw new BusinessRule('A análise por IA não está incluída no seu plano.', 'plano');
+        if (! $account->aiEnabled()) {
+            throw new BusinessRule('A análise por IA está disponível nos planos com inteligência artificial.', 'plano');
         }
-        if (UsageCounter::current($account->id)->ai_calls >= $plan->ai_calls_month) {
-            throw new BusinessRule('Limite mensal de uso da IA atingido.', 'limite');
+        if (! $ai->available()) {
+            throw new BusinessRule('A inteligência artificial está temporariamente indisponível. Tente de novo em instantes.', 'ia');
         }
         $prompt = 'Você é um educador financeiro brasileiro ajudando uma pessoa ou pequena empresa a organizar as contas e sair das dívidas com calma. Com base nos números abaixo, '
             .'escreva em português do Brasil, em no máximo 220 palavras, sem tabelas e sem markdown: (1) um diagnóstico de duas frases, (2) três a cinco cortes concretos com o valor '

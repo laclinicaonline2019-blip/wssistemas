@@ -31,7 +31,15 @@
     <div class="field"><label>Máx. empresas (CNPJ)</label><input type="number" name="max_companies" min="0" required value="{{ $p?->max_companies ?? 1 }}"></div>
     <div class="field"><label>Máx. usuários</label><input type="number" name="max_users" min="1" required value="{{ $p?->max_users ?? 1 }}"></div>
     <div class="field"><label>Mensagens WhatsApp/mês</label><input type="number" name="whatsapp_messages_month" min="0" required value="{{ $p?->whatsapp_messages_month ?? 0 }}"></div>
-    <div class="field"><label>Usos de IA/mês</label><input type="number" name="ai_calls_month" min="0" required value="{{ $p?->ai_calls_month ?? 0 }}"></div>
+    @php($ai = $p?->aiOffer() ?? ($p ? \App\Models\PlanAiPrice::query()->find($p->id) : null))
+    <fieldset class="full rules"><legend class="small"><b>Inteligência artificial</b></legend>
+      <label class="inline-check"><input type="hidden" name="ai_offered" value="0"><input type="checkbox" name="ai_offered" value="1" @checked($ai?->offered)> Vender este plano também <b>com IA</b> (o preço acima é o <b>sem IA</b>)</label>
+      <div class="form">
+        <div class="field"><label>Preço mensal com IA (R$)</label><input name="ai_price_monthly" value="{{ $ai ? number_format($ai->price_monthly_cents/100, 2, ',', '.') : '' }}" placeholder="0,00 = grátis"></div>
+        <div class="field"><label>Preço anual com IA (R$)</label><input name="ai_price_yearly" value="{{ $ai ? number_format($ai->price_yearly_cents/100, 2, ',', '.') : '' }}" placeholder="0,00 = grátis"></div>
+      </div>
+      <p class="small muted mt0">Preço zero = plano grátis (sem cobrança no Asaas). Sem limite de uso de IA por cliente — o consumo aparece em <a href="{{ route('admin.ai') }}">Inteligência Artificial</a>.</p>
+    </fieldset>
     <div class="field"><label>Ordem</label><input type="number" name="sort" value="{{ $p?->sort ?? 9 }}"></div>
     <div class="checks full">@foreach (\App\Models\Plan::FEATURES as $k => $l)<label><input type="checkbox" name="features[]" value="{{ $k }}" @checked($p?->has($k))> {{ $l }}</label>@endforeach
       <label><input type="hidden" name="active" value="0"><input type="checkbox" name="active" value="1" @checked($p?->active ?? true)> Ativo (à venda)</label></div>

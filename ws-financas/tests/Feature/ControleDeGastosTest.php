@@ -170,7 +170,7 @@ class ControleDeGastosTest extends TestCase
 
         $this->send('3');   // Loja Centro (ordem alfabética)
         $this->assertStringContainsString('Qual o centro de custo?', $this->reply());
-        $this->assertStringContainsString('0 - Sem centro de custo', $this->reply());
+        $this->assertStringContainsString('0 - Despesas gerais (sem centro de custo)', $this->reply());
         $this->send('1');   // Escritório
         $e = $this->effective()->sole();
         $this->assertSame($loja->id, $e->company_id);

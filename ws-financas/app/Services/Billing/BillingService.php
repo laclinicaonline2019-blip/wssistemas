@@ -30,28 +30,68 @@ class BillingService
         return config('services.asaas.mode') === 'asaas' ? app(AsaasGateway::class) : app(MockGateway::class);
     }
 
-    public function startTrial(Account $account, Plan $plan, string $cycle = 'monthly', ?int $days = null): Subscription
+    public function startTrial(Account $account, Plan $plan, string $cycle = 'monthly', ?int $days = null, bool $withAi = false): Subscription
     {
         $days ??= (int) config('wsf.billing.trial_days');
+        $withAi = $withAi && $plan->aiOffer() !== null;
+        $free = $plan->isFree($cycle, $withAi);
+        if ($free) {
+            $days = 0;   // plano gratuito: ativo direto, sem teste, sem cobrança
+        }
         $sub = Subscription::query()->create([
             'account_id' => $account->id, 'plan_id' => $plan->id, 'cycle' => $cycle, 'status' => $days > 0 ? 'trialing' : 'active',
-            'price_cents' => $plan->priceFor($cycle), 'trial_ends_at' => $days > 0 ? now()->addDays($days) : null,
-            'current_period_end' => $days > 0 ? null : now()->addMonth()->toDateString(), 'gateway' => $this->gateway()->name(),
+            'price_cents' => $plan->priceFor($cycle, $withAi), 'trial_ends_at' => $days > 0 ? now()->addDays($days) : null,
+            'current_period_end' => $days > 0 || $free ? null : now()->addMonth()->toDateString(), 'gateway' => $this->gateway()->name(),
         ]);
-        $this->event($account, 'teste_iniciado', null, $sub->status, ['plano' => $plan->code, 'dias' => $days]);
+        $this->setAi($sub, $withAi);
+        $this->event($account, $free ? 'plano_gratuito' : 'teste_iniciado', null, $sub->status, ['plano' => $plan->code, 'dias' => $days, 'com_ia' => $withAi]);
 
         return $sub;
     }
 
-    /** Cliente confirma a assinatura (gera a recorrência no Asaas). Durante o teste, a 1ª cobrança vence no fim do teste. */
-    public function subscribe(Account $account, Plan $plan, string $cycle): Subscription
+    /** Opção "com IA" da assinatura (1.1.9). */
+    public function setAi(Subscription $sub, bool $withAi): void
     {
-        $sub = $account->subscription ?? $this->startTrial($account, $plan, $cycle, 0);
+        if (\App\Services\Ai\AiGateway::tablesReady()) {
+            \App\Models\SubscriptionAi::query()->updateOrCreate(['subscription_id' => $sub->id], ['account_id' => $sub->account_id, 'with_ai' => $withAi]);
+        }
+    }
+
+    /** Plano gratuito (preço zero): sem cobrança — encerra a recorrência no Asaas, se existir, e deixa a assinatura ativa. */
+    private function makeFree(Account $account, Subscription $sub): void
+    {
+        if ($sub->gateway_subscription_id) {
+            try {
+                $this->gateway()->cancelSubscription($sub);
+            } catch (BusinessRule) {
+                // sem conexão: o proprietário vê no histórico e encerra no Asaas se necessário
+            }
+            Invoice::query()->where('subscription_id', $sub->id)->whereIn('status', ['pending', 'overdue'])->update(['status' => 'canceled']);
+        }
+        $sub->fill(['status' => 'active', 'gateway_subscription_id' => null, 'trial_ends_at' => null, 'past_due_since' => null, 'current_period_end' => null, 'cancel_at_period_end' => false]);
+        if ($account->status === 'suspended') {
+            $account->update(['status' => 'active', 'status_reason' => null]);
+        }
+    }
+
+    /** Cliente confirma a assinatura (gera a recorrência no Asaas). Durante o teste, a 1ª cobrança vence no fim do teste. */
+    public function subscribe(Account $account, Plan $plan, string $cycle, bool $withAi = false): Subscription
+    {
+        $withAi = $withAi && $plan->aiOffer() !== null;
+        $sub = $account->subscription ?? $this->startTrial($account, $plan, $cycle, 0, $withAi);
         $this->assertFits($account, $plan);
 
-        return DB::transaction(function () use ($account, $plan, $cycle, $sub) {
-            $sub->fill(['plan_id' => $plan->id, 'cycle' => $cycle, 'price_cents' => $plan->priceFor($cycle), 'cancel_at_period_end' => false]);
+        return DB::transaction(function () use ($account, $plan, $cycle, $sub, $withAi) {
+            $sub->fill(['plan_id' => $plan->id, 'cycle' => $cycle, 'price_cents' => $plan->priceFor($cycle, $withAi), 'cancel_at_period_end' => false]);
             $sub->setRelation('plan', $plan);
+            $this->setAi($sub, $withAi);
+            if ($sub->price_cents === 0) {
+                $this->makeFree($account, $sub);
+                $sub->save();
+                $this->event($account, 'plano_gratuito', null, 'active', ['plano' => $plan->code, 'com_ia' => $withAi]);
+
+                return $sub;
+            }
             $first = CarbonImmutable::today()->max($sub->trial_ends_at ? CarbonImmutable::parse($sub->trial_ends_at)->startOfDay() : CarbonImmutable::today());
             $gw = $this->gateway();
             if ($sub->gateway_subscription_id && $sub->gateway === $gw->name()) {
@@ -74,15 +114,19 @@ class BillingService
         });
     }
 
-    public function changePlan(Account $account, Plan $plan, string $cycle, bool $byPlatform = false): Subscription
+    public function changePlan(Account $account, Plan $plan, string $cycle, bool $byPlatform = false, ?bool $withAi = null): Subscription
     {
         $sub = $account->subscription ?? throw new BusinessRule('Cliente sem assinatura.');
         if (! $byPlatform) {
             $this->assertFits($account, $plan);
         }
+        $withAi = ($withAi ?? $account->subscriptionWithAi()) && $plan->aiOffer() !== null;
         $from = $sub->plan->code;
-        $sub->fill(['plan_id' => $plan->id, 'cycle' => $cycle, 'price_cents' => $plan->priceFor($cycle)]);
-        if ($sub->gateway_subscription_id) {
+        $sub->fill(['plan_id' => $plan->id, 'cycle' => $cycle, 'price_cents' => $plan->priceFor($cycle, $withAi)]);
+        $this->setAi($sub, $withAi);
+        if ($sub->price_cents === 0) {
+            $this->makeFree($account, $sub);
+        } elseif ($sub->gateway_subscription_id) {
             $this->gateway()->updateSubscription($sub, $sub->price_cents, $cycle);
         }
         $sub->save();
@@ -156,6 +200,9 @@ class BillingService
         $grace = (int) config('wsf.billing.grace_days');
 
         foreach (Subscription::query()->with('account', 'plan')->whereIn('status', ['trialing', 'active', 'past_due'])->get() as $sub) {
+            if ((int) $sub->price_cents === 0 && ! $sub->gateway_subscription_id) {
+                continue;   // plano gratuito (1.1.9): sem cobrança, sem fim de teste nem atraso
+            }
             if ($sub->gateway === 'asaas' && $sub->gateway_subscription_id && config('services.asaas.mode') === 'asaas') {
                 try {
                     foreach ($this->gateway()->listPayments($sub) as $p) {

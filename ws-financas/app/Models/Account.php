@@ -44,6 +44,29 @@ class Account extends Model
         return (bool) $this->plan()?->has($feature);
     }
 
+    /**
+     * Inteligência artificial liberada para este cliente (1.1.9): se o plano vende "com IA" e "sem IA", vale a escolha da
+     * assinatura; senão, vale o recurso "IA incluída" do plano. Sem limite de uso por cliente (consumo acompanhado no painel).
+     */
+    public function aiEnabled(): bool
+    {
+        $plan = $this->plan();
+        if (! $plan) {
+            return false;
+        }
+        if ($plan->aiOffer()) {
+            return $this->subscription && (bool) SubscriptionAi::query()->whereKey($this->subscription->id)->value('with_ai');
+        }
+
+        return $plan->has('ai');
+    }
+
+    public function subscriptionWithAi(): bool
+    {
+        return $this->subscription && \App\Services\Ai\AiGateway::tablesReady()
+            && (bool) SubscriptionAi::query()->whereKey($this->subscription->id)->value('with_ai');
+    }
+
     /** Pode registrar novos lançamentos? (suspenso/cancelado = só leitura; dados preservados) */
     public function canWrite(): bool
     {

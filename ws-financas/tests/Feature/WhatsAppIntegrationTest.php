@@ -429,7 +429,7 @@ class WhatsAppIntegrationTest extends TestCase
         $this->assertStringNotContainsString('99.999', $this->reply(), 'valor vindo da IA é ignorado nas consultas');
     }
 
-    public function test_ia_classifica_categoria_desconhecida_e_respeita_limite_do_plano(): void
+    public function test_ia_classifica_categoria_desconhecida_e_respeita_o_plano(): void
     {
         $ai = new FakeAi;
         $this->app->instance(AiInterpreter::class, $ai);
@@ -447,11 +447,20 @@ class WhatsAppIntegrationTest extends TestCase
         $this->send('paguei 15 de abcde');
         $this->assertSame('Outros', $this->entries()->last()->category);
 
-        // limite mensal de chamadas de IA do plano atingido → nenhuma chamada
+        // 1.1.9: sem limite de uso por cliente — muitos usos no mês continuam liberados
         UsageCounter::bump($a->id, ['ai_calls' => 1000]);
+        $ai->queue[] = ['category' => 'Lazer'];
         $before = $ai->sent;
         $this->send('paguei 22 de qwerty');
-        $this->send('fiz uma coisa estranha');
+        $this->assertSame($before + 1, $ai->sent);
+
+        // plano sem inteligência artificial → nenhuma chamada
+        [$b] = $this->makeClient('basico');
+        \App\Models\Plan::query()->where('code', 'basico')->update(['features' => json_encode(['whatsapp' => true])]);
+        $this->contact($b, '5521911112222');
+        $before = $ai->sent;
+        $this->send('paguei 22 de qwerty', '5521911112222');
+        $this->send('fiz uma coisa estranha', '5521911112222');
         $this->assertSame($before, $ai->sent);
         $this->assertStringContainsString('Não entendi', $this->reply());
     }

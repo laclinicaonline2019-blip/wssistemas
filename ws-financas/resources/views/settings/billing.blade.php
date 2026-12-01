@@ -16,13 +16,21 @@
 @foreach ($plans as $p)
   <form class="plan {{ $sub?->plan_id === $p->id ? 'featured' : '' }}" method="post" action="{{ route('billing.subscribe') }}">@csrf
     <input type="hidden" name="plan" value="{{ $p->code }}">
-    <h3>{{ $p->name }} @if($sub?->plan_id === $p->id)<span class="pill ok">atual</span>@endif</h3>
-    <span class="price num">{{ brl($p->price_monthly_cents) }}<span class="small muted">/mês</span></span>
-    <span class="small muted">ou {{ brl($p->price_yearly_cents) }}/ano</span>
+    <h3>{{ $p->name }} @if($sub?->plan_id === $p->id)<span class="pill ok">atual{{ $p->aiOffer() ? ($withAi ? ' · com IA' : ' · sem IA') : '' }}</span>@endif</h3>
+    @php($ai = $p->aiOffer())
+    @if ($ai)
+      <span class="price num">{{ $p->price_monthly_cents ? brl($p->price_monthly_cents) : 'Grátis' }}<span class="small muted">{{ $p->price_monthly_cents ? '/mês' : '' }} sem IA</span></span>
+      <span class="price num" style="font-size:1.1em">{{ $ai->price_monthly_cents ? brl($ai->price_monthly_cents) : 'Grátis' }}<span class="small muted">{{ $ai->price_monthly_cents ? '/mês' : '' }} com inteligência artificial</span></span>
+      <span class="small muted">anual: {{ brl($p->price_yearly_cents) }} sem IA · {{ brl($ai->price_yearly_cents) }} com IA</span>
+    @else
+      <span class="price num">{{ $p->price_monthly_cents ? brl($p->price_monthly_cents) : 'Grátis' }}<span class="small muted">{{ $p->price_monthly_cents ? '/mês' : '' }}</span></span>
+      <span class="small muted">ou {{ brl($p->price_yearly_cents) }}/ano</span>
+    @endif
     <ul><li>{{ $p->isPersonal() ? 'Somente o CPF do titular' : 'CPF do titular + até '.$p->max_companies.' empresa(s)' }} · {{ $p->max_users }} usuário(s)</li>@foreach (\App\Models\Plan::FEATURES as $k => $l) @if($p->has($k))<li>{{ $l }}</li>@endif @endforeach</ul>
+    @if ($ai)<div class="field"><label>Inteligência artificial</label><select name="ia"><option value="0">Sem IA</option><option value="1" @selected($sub?->plan_id === $p->id ? $withAi : true)>Com IA (consultor financeiro no WhatsApp)</option></select></div>@endif
     <div class="field"><label>Cobrança</label><select name="cycle"><option value="monthly" @selected($sub?->cycle !== 'yearly')>Mensal</option><option value="yearly" @selected($sub?->cycle === 'yearly')>Anual</option></select></div>
     @if (! $account->document)<div class="field"><label>CPF/CNPJ do titular</label><input name="document" required></div>@endif
-    @if ($sub?->gateway_subscription_id)<label class="inline-check small"><input type="hidden" name="consent" value="0"><input type="checkbox" name="consent" value="1" required> Autorizo a mudança e o novo valor ({{ brl($p->price_monthly_cents) }}/mês ou {{ brl($p->price_yearly_cents) }}/ano) a partir da próxima cobrança.</label>@endif
+    @if ($sub?->gateway_subscription_id)<label class="inline-check small"><input type="hidden" name="consent" value="0"><input type="checkbox" name="consent" value="1" required> Autorizo a mudança e o novo valor{{ $ai ? ' (conforme a opção com ou sem IA)' : ' ('.brl($p->price_monthly_cents).'/mês ou '.brl($p->price_yearly_cents).'/ano)' }} a partir da próxima cobrança.</label>@endif
     <button class="btn {{ $sub?->plan_id === $p->id ? '' : 'primary' }}" type="submit">{{ $sub?->gateway_subscription_id ? ($sub->plan_id === $p->id ? 'Atualizar ciclo' : 'Mudar para '.$p->name) : 'Assinar '.$p->name }}</button>
   </form>
 @endforeach
@@ -50,7 +58,7 @@
 </tbody></table></div></section>
 <div class="grid2">
   <div class="card"><h3>Uso deste mês</h3>
-    <p class="mt0 small">WhatsApp: {{ $usage->whatsapp_in }} recebidas / {{ $usage->whatsapp_out }} enviadas (limite {{ $sub?->plan->whatsapp_messages_month ?: '—' }})<br>Inteligência artificial: {{ $usage->ai_calls }} usos (limite {{ $sub?->plan->ai_calls_month ?: '—' }})</p></div>
+    <p class="mt0 small">WhatsApp: {{ $usage->whatsapp_in }} recebidas / {{ $usage->whatsapp_out }} enviadas (limite {{ $sub?->plan->whatsapp_messages_month ?: '—' }})<br>Inteligência artificial: {{ $usage->ai_calls }} usos{{ $account->aiEnabled() ? '' : ' (não incluída no seu plano)' }}</p></div>
   <div class="card"><h3>Histórico</h3>
     <ul class="small" style="margin:0;padding-left:18px">@foreach ($events as $e)<li>{{ $e->created_at->format('d/m/Y H:i') }} — {{ str_replace('_',' ',$e->event) }}</li>@endforeach</ul></div>
 </div>

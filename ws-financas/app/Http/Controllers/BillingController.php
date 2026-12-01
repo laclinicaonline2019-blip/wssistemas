@@ -33,29 +33,31 @@ class BillingController extends Controller
             'events' => SubscriptionEvent::query()->where('account_id', $account->id)->latest('id')->limit(30)->get(),
             'usage' => UsageCounter::current($account->id),
             'mock' => $this->billing->gateway()->name() === 'mock',
+            'withAi' => $account->subscriptionWithAi(),
         ]);
     }
 
     public function subscribe(Request $request): RedirectResponse
     {
         $d = $request->validate(['plan' => ['required', 'exists:plans,code'], 'cycle' => ['required', 'in:monthly,yearly'], 'document' => ['nullable', 'string', 'max:20', new Document],
-            'consent' => ['nullable', 'boolean']]);
+            'consent' => ['nullable', 'boolean'], 'ia' => ['nullable', 'boolean']]);
         $account = $request->attributes->get('account');
         if (! empty($d['document'])) {
             $account->update(['document' => preg_replace('/\D/', '', $d['document'])]);
         }
         $plan = Plan::query()->where('code', $d['plan'])->where('active', true)->firstOrFail();
         $sub = $account->subscription;
+        $withAi = $request->boolean('ia') && $plan->aiOffer() !== null;
         if ($sub && $sub->gateway_subscription_id && ! in_array($sub->status, ['canceled'], true)) {
             // 1.1.7: troca de plano só com autorização expressa do cliente (o novo valor passa a ser cobrado no Asaas)
-            if (($sub->plan_id !== $plan->id || $sub->cycle !== $d['cycle']) && ! $request->boolean('consent')) {
+            if (($sub->plan_id !== $plan->id || $sub->cycle !== $d['cycle'] || $withAi !== $account->subscriptionWithAi()) && ! $request->boolean('consent')) {
                 return back()->with('error', 'Para mudar de plano, marque "Autorizo a mudança e o novo valor". Nada foi alterado.');
             }
-            $this->billing->changePlan($account, $plan, $d['cycle']);
+            $this->billing->changePlan($account, $plan, $d['cycle'], false, $withAi);
             $msg = 'Plano alterado para '.$plan->name.'. O novo valor vale a partir da próxima cobrança.';
         } else {
-            $this->billing->subscribe($account, $plan, $d['cycle']);
-            $msg = 'Assinatura confirmada! A cobrança (Pix, boleto ou cartão) aparece abaixo.';
+            $this->billing->subscribe($account, $plan, $d['cycle'], $withAi);
+            $msg = $plan->isFree($d['cycle'], $withAi) ? 'Plano gratuito ativado — sem cobrança.' : 'Assinatura confirmada! A cobrança (Pix, boleto ou cartão) aparece abaixo.';
         }
 
         return back()->with('ok', $msg);

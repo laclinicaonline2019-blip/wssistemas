@@ -158,6 +158,10 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::get('/faturas', [Admin\InvoiceController::class, 'index'])->name('invoices.index');
         Route::post('/faturas/{invoice}/baixa', [Admin\InvoiceController::class, 'markPaid'])->name('invoices.paid');
         Route::get('/uso', [Admin\DashboardController::class, 'usage'])->name('usage');
+        Route::get('/ia', [Admin\AiController::class, 'index'])->name('ai');
+        Route::post('/ia/configuracao', [Admin\AiController::class, 'settings'])->name('ai.settings');
+        Route::post('/ia/fornecedor/{code}', [Admin\AiController::class, 'saveProvider'])->where('code', '[a-z]+')->name('ai.provider');
+        Route::post('/ia/fornecedor/{code}/testar', [Admin\AiController::class, 'test'])->where('code', '[a-z]+')->middleware('throttle:10,1')->name('ai.test');
         Route::get('/sistema', [Admin\SystemController::class, 'index'])->name('system');
         Route::post('/sistema/backup', [Admin\SystemController::class, 'backup'])->name('system.backup');
         Route::post('/sistema/email-teste', [Admin\SystemController::class, 'mailTest'])->middleware('throttle:5,1')->name('system.mail_test');

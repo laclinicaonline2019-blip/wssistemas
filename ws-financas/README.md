@@ -38,11 +38,17 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.8 1.1.1    # → dist/ws-financas-1.1.8.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.9 1.1.1    # → dist/ws-financas-1.1.9.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## Novidades da 1.1.9 (IA com vários fornecedores)
+- *Proprietário → Inteligência Artificial*: Groq, OpenAI, Google Gemini, Anthropic Claude e DeepSeek; chave criptografada, modelo, teste de conexão, principal e reserva, consumo, erros e custo estimado.
+- Planos **com IA e sem IA** (dois preços por plano) e planos **grátis** (sem cobrança no Asaas); sem limite de uso de IA por cliente.
+- WhatsApp: "onde posso economizar?", "maiores gastos", "compare os últimos 3 meses", "saúde financeira" — números do sistema, IA só redige; centros de custo criados pelo WhatsApp e "Despesas gerais" quando o centro citado não existe.
+- Relatório: [docs/RELATORIO-1.1.9.md](docs/RELATORIO-1.1.9.md).
 
 ## Novidades da 1.1.8 (número oficial do WhatsApp)
 - Número oficial cadastrado pelo proprietário (*Sistema e backups → WhatsApp oficial*), exibido aos clientes; botões "Validar pelo WhatsApp" (mensagem com o código já preenchida) e "Abrir assistente financeiro no WhatsApp"; aviso claro quando não configurado.

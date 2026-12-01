@@ -521,7 +521,8 @@ class UpdateService
     private const PROTECTED_TABLES = ['audit_chain_head'];
 
     /** Dados do cliente criados a partir da 1.1.7: mantidos numa reversão concluída (a versão anterior só os ignora). */
-    private const KEEP_ON_REVERT = ['cost_centers', 'company_categories', 'budgets', 'report_preferences', 'report_runs', 'plan_change_requests', 'import_batches'];
+    private const KEEP_ON_REVERT = ['cost_centers', 'company_categories', 'budgets', 'report_preferences', 'report_runs', 'plan_change_requests', 'import_batches',
+        'ai_providers', 'ai_usage_logs', 'plan_ai_prices', 'subscription_ai'];
 
     private function dropNewTables(array $s, bool $includeProtected = false): void
     {

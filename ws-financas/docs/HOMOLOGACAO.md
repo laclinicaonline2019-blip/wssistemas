@@ -73,3 +73,12 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 2. Cliente → *WhatsApp*: o número aparece; cadastre um celular; no celular, "Validar pelo WhatsApp" → enviar → "validado".
 3. Confira o botão "Abrir assistente financeiro no WhatsApp" (WhatsApp e Resumo) e mande `100 almoço`.
 4. Sem número cadastrado: o cliente vê o aviso e nenhum link aparece.
+
+## Atualização 1.1.9 (IA com vários fornecedores) — homologação
+
+1. *Proprietário → Inteligência Artificial*: Groq ativo, chave, modelo `openai/gpt-oss-20b` → **Testar conexão** (deve mostrar "OK — … respondeu em … ms"). Principal = Groq.
+2. *Planos e preços*: no plano de teste, "Vender também com IA" e o preço com IA (0 = grátis). Crie um plano Grátis se for usar.
+3. Cadastro de cliente escolhendo "com inteligência artificial"; outro "sem IA".
+4. WhatsApp (cliente com IA): "Onde posso economizar?", "Quais são meus maiores gastos?", "Compare minhas despesas dos últimos três meses", "Como melhorar a saúde financeira da minha empresa?" — números do sistema + "🤖 Orientação". Cliente sem IA: mesmas respostas, sem a orientação.
+5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
+6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.

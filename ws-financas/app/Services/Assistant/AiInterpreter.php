@@ -2,12 +2,9 @@
 
 namespace App\Services\Assistant;
 
-use Anthropic\Client;
-use Anthropic\Core\Exceptions\APIConnectionException;
-use Anthropic\Core\Exceptions\APIStatusException;
 use App\Models\UsageCounter;
+use App\Services\Ai\AiGateway;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Log;
 
 /**
  * Plano B do interpretador: quando as regras não entendem a mensagem, o Claude extrai os campos
@@ -16,13 +13,16 @@ use Illuminate\Support\Facades\Log;
  */
 class AiInterpreter
 {
-    private const FALLBACK_MODELS = ['claude-fable-5-2', 'claude-fable-5-1', 'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5'];
+    /** Funcionalidade e cliente da chamada em andamento (para o registro de consumo). */
+    protected string $feature = 'interpretar';
 
-    public function __construct(private readonly ?Client $client = null) {}
+    protected ?string $accountId = null;
+
+    public function __construct(private readonly ?AiGateway $gateway = null) {}
 
     public function available(): bool
     {
-        return config('wsf.ai.mode') !== 'off' && (string) config('services.anthropic.key') !== '';
+        return config('wsf.ai.mode') !== 'off' && $this->gateway()->available();
     }
 
     /** @param list<string> $companyNames */
@@ -90,7 +90,7 @@ class AiInterpreter
         $schema = ['type' => 'object', 'additionalProperties' => false, 'required' => ['category'],
             'properties' => ['category' => ['type' => 'string', 'enum' => array_values($categories)]]];
         $data = $this->call($accountId, 'Classifique o lançamento financeiro de um brasileiro em uma das categorias da lista. Responda só o campo pedido.',
-            'Tipo: '.$type."\nDescrição: ".mb_substr($description, 0, 200), 200, $schema);
+            'Tipo: '.$type."\nDescrição: ".mb_substr($description, 0, 200), 200, $schema, 'categorizar');
         $cat = is_array($data) ? ($data['category'] ?? null) : null;
 
         return is_string($cat) && in_array($cat, $categories, true) ? $cat : null;
@@ -99,14 +99,16 @@ class AiInterpreter
     /** Análise do fechamento em linguagem simples (substitui o "Pedir análise ao Claude" do painel original). */
     public function analysis(string $accountId, string $prompt): ?string
     {
-        return $this->call($accountId, null, $prompt, 2000, null);
+        return $this->call($accountId, null, $prompt, 2000, null, 'analise');
     }
 
-    protected function call(string $accountId, ?string $system, string $user, int $maxTokens, ?array $schema): mixed
+    protected function call(string $accountId, ?string $system, string $user, int $maxTokens, ?array $schema, string $feature = 'interpretar'): mixed
     {
         if (! $this->available()) {
             return null;
         }
+        $this->feature = $feature;
+        $this->accountId = $accountId;
         $r = $this->send($system, $user, $maxTokens, $schema);
         if ($r === null) {
             return null;
@@ -121,43 +123,18 @@ class AiInterpreter
     }
 
     /**
-     * Envio à API da Anthropic (único ponto com rede; substituível em testes).
+     * Envio ao fornecedor de IA configurado (principal → secundário), pelo AiGateway — único ponto com rede;
+     * substituível em testes.
      *
      * @return array{text: string, input_tokens: int, output_tokens: int, stop_reason: ?string}|null
      */
     protected function send(?string $system, string $user, int $maxTokens, ?array $schema): ?array
     {
-        $model = (string) config('services.anthropic.model');
-        $fallback = in_array($model, self::FALLBACK_MODELS, true);
-        $client = $this->client ?? new Client(apiKey: (string) config('services.anthropic.key'), authToken: '', baseUrl: (string) config('services.anthropic.base_url'),
-            requestOptions: ['timeout' => 45.0, 'maxRetries' => 1]);
+        return $this->gateway()->chat($this->feature, $this->accountId, $system, $user, $maxTokens, $schema);
+    }
 
-        try {
-            $outputConfig = ['effort' => (string) config('wsf.ai.effort', 'low')];
-            if ($schema) {
-                $outputConfig['format'] = ['type' => 'json_schema', 'schema' => $schema];
-            }
-            $response = $client->beta->messages->create(
-                maxTokens: $maxTokens,
-                messages: [['role' => 'user', 'content' => $user]],
-                model: $model,
-                outputConfig: $outputConfig,
-                system: $system,
-                fallbacks: $fallback ? 'default' : null,
-                betas: $fallback ? ['server-side-fallback-2026-07-01'] : null,
-            );
-        } catch (APIStatusException|APIConnectionException $e) {
-            Log::warning('IA indisponível: '.mb_substr($e->getMessage(), 0, 300));
-
-            return null;
-        }
-        $text = '';
-        foreach ($response->content as $block) {
-            if ($block->type === 'text') {
-                $text .= $block->text;
-            }
-        }
-
-        return ['text' => $text, 'input_tokens' => (int) $response->usage->inputTokens, 'output_tokens' => (int) $response->usage->outputTokens, 'stop_reason' => $response->stopReason];
+    private function gateway(): AiGateway
+    {
+        return $this->gateway ?? app(AiGateway::class);
     }
 }

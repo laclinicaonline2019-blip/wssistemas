@@ -16,7 +16,11 @@
     <div class="field"><label for="password">Senha</label><input id="password" name="password" type="password" required autocomplete="new-password"></div>
     <div class="field"><label for="password_confirmation">Repita a senha</label><input id="password_confirmation" name="password_confirmation" type="password" required autocomplete="new-password"></div>
     <p class="full small muted mt0">Senha com no mínimo 10 caracteres, letras maiúsculas e minúsculas, números e símbolos.</p>
-    <div class="field"><label for="plan">Plano</label><select id="plan" name="plan">@foreach ($plans as $p)<option value="{{ $p->code }}" @selected(old('plan', $selected ?? 'profissional') === $p->code)>{{ $p->name }} — {{ brl($p->price_monthly_cents) }}/mês</option>@endforeach</select></div>
+    <div class="field"><label for="plan">Plano</label><select id="plan" name="plan">@foreach ($plans as $p)
+      @php($ai = $p->aiOffer())
+      <option value="{{ $p->code }}" @selected(old('plan', $selected ?? 'profissional') === $p->code)>{{ $p->name }}{{ $ai ? ' — sem IA' : '' }} — {{ $p->price_monthly_cents ? brl($p->price_monthly_cents).'/mês' : 'grátis' }}</option>
+      @if ($ai)<option value="{{ $p->code }}|ia" @selected(old('plan') === $p->code.'|ia')>{{ $p->name }} — com inteligência artificial — {{ $ai->price_monthly_cents ? brl($ai->price_monthly_cents).'/mês' : 'grátis' }}</option>@endif
+    @endforeach</select></div>
     <div class="field"><label for="cycle">Cobrança</label><select id="cycle" name="cycle"><option value="monthly">Mensal</option><option value="yearly" @selected(old('cycle')==='yearly')>Anual (desconto)</option></select></div>
     <label class="inline-check full"><input type="hidden" name="two_factor" value="0"><input type="checkbox" name="two_factor" value="1" @checked(old('two_factor'))> Quero ativar a <b>verificação em duas etapas</b> (recomendado): além da senha, um código do aplicativo autenticador no celular. Pode ser ativada ou desativada depois, em Segurança.</label>
     <fieldset class="full rules"><legend class="small"><b>Relatórios automáticos</b> (pode mudar depois)</legend>

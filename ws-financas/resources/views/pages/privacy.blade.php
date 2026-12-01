@@ -9,7 +9,11 @@
   <h3>2. Para que usamos</h3>
   <p>Prestar o serviço contratado (execução de contrato), cobrar a assinatura, cumprir obrigações legais e fiscais, manter a segurança (legítimo interesse) e enviar avisos que você autorizou. Não vendemos dados nem usamos seus lançamentos para publicidade.</p>
   <h3>3. Com quem compartilhamos</h3>
-  <p>Somente operadores necessários ao serviço: hospedagem, Meta (WhatsApp Business), Asaas (cobrança) e, quando uma mensagem não é entendida pelas regras automáticas, o provedor de inteligência artificial (Anthropic), que recebe apenas o texto da mensagem e a lista de nomes das suas empresas.</p>
+  <p>Somente operadores necessários ao serviço: hospedagem, Meta (WhatsApp Business), Asaas (cobrança) e, nos planos com inteligência artificial, um fornecedor de IA.</p>
+  <h3>3.1. Inteligência artificial</h3>
+  <p>Nos planos com inteligência artificial, usamos um fornecedor de IA escolhido pela plataforma entre: Groq (Estados Unidos), OpenAI (Estados Unidos), Google Gemini (Estados Unidos), Anthropic (Estados Unidos) e DeepSeek (China). A IA é usada para entender mensagens que as regras automáticas não reconhecem, sugerir a categoria de um lançamento e escrever orientações de economia. Todos os cálculos financeiros são feitos pelo próprio WS Finanças em Dia; a IA não lança, altera nem exclui dados sem a sua confirmação.</p>
+  <p>Enviamos apenas o mínimo necessário: o texto da mensagem, com CPF, CNPJ, e-mails e telefones mascarados antes do envio; o nome das suas empresas (CNPJ), para identificar a qual delas a mensagem se refere (a pessoa física aparece apenas como "Pessoal"); e, nas orientações, somente totais por categoria e por mês, sem descrições, nomes, documentos ou telefones. As chaves de acesso aos fornecedores ficam criptografadas, e o conteúdo das mensagens não é guardado nos registros de uso da IA.</p>
+  <p>Como alguns fornecedores ficam fora do Brasil, há transferência internacional de dados (LGPD, art. 33), feita para a execução do contrato, com fornecedores contratados para uso via API. Nos planos sem inteligência artificial, nenhum dado é enviado a fornecedores de IA.</p>
   <h3>4. Segurança</h3>
   <p>Senhas com hash forte, verificação em duas etapas, criptografia de documentos, telefones e mensagens, isolamento completo entre clientes, trilha de auditoria imutável e backups criptografados.</p>
   <h3>5. Retenção e exclusão</h3>

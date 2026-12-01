@@ -47,7 +47,7 @@ class PageController extends Controller
                 'contas' => BankAccount::query()->where('active', true)->orderBy('name')->get(['id', 'company_id', 'name'])->map(fn ($b) => ['id' => $b->id, 'empresa' => $b->company_id, 'nome' => $b->name])->values(),
                 'consolidado' => (bool) $plan?->has('consolidated') && $companies->count() > 1,
                 'relatoriosAvancados' => (bool) $plan?->has('advanced_reports'),
-                'ia' => (bool) $plan?->has('ai') && config('wsf.ai.mode') !== 'off' && (string) config('services.anthropic.key') !== '',
+                'ia' => $account->aiEnabled() && app(\App\Services\Ai\AiGateway::class)->available(),
                 'whatsapp' => (bool) $plan?->has('whatsapp'),
                 'whatsappNumero' => \App\Services\WhatsApp\OfficialNumber::display(),
                 'podeLancar' => Permissions::can('financeiro.lancar') && $account->canWrite(),

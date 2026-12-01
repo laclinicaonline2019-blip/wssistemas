@@ -16,6 +16,8 @@ use App\Models\UsageCounter;
 use App\Models\WhatsappPending;
 use App\Services\CategoryGuesser;
 use App\Services\FinanceService;
+use App\Models\CostCenter;
+use App\Services\Reports\Advisor;
 use App\Services\Reports\PeriodReport;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -37,6 +39,7 @@ class Assistant
         private readonly FinanceService $finance,
         private readonly TenantContext $ctx,
         private readonly PeriodReport $reports,
+        private readonly Advisor $advisor,
     ) {}
 
     /**
@@ -66,9 +69,14 @@ class Assistant
         }
 
         if ($p['intent'] === 'desconhecido' && $this->canUseAi($s)) {
-            $companies = Company::query()->where('active', true)->pluck('name')->all();
-            $aiParsed = $this->ai->interpret($s['account_id'], $text, $companies, $today);
+            // minimização (LGPD): a pessoa física vai só como "Pessoal"; empresas (CNPJ) pelo nome, para identificar a citada
+            $visible = Company::query()->where('active', true)->get();
+            $labels = $visible->mapWithKeys(fn ($c) => [($c->isPerson() ? 'Pessoal'.($visible->where('person_type', 'pf')->count() > 1 ? ' '.$c->id : '') : $c->name) => $c->name]);
+            $aiParsed = $this->ai->interpret($s['account_id'], $text, $labels->keys()->all(), $today);
             if ($aiParsed) {
+                if (! empty($aiParsed['company_hint']) && isset($labels[$aiParsed['company_hint']])) {
+                    $aiParsed['company_hint'] = $labels[$aiParsed['company_hint']];
+                }
                 $p = $aiParsed;
                 if ($p['period_q']) {
                     $p['period'] = $p['period_q'];
@@ -87,6 +95,8 @@ class Assistant
             'pendentes' => $this->approvals($s),
             'aprovar', 'rejeitar' => $this->decide($s, $p),
             'relatorio' => $this->report($s, $p, $today),
+            'economia', 'maiores_gastos', 'comparar' => $this->advise($s, $p, $today),
+            'criar_centro' => $this->createCostCenter($s, $p),
             'despesa', 'receita', 'pagar' => $this->launch($s, $p),
             default => $this->out("Não entendi. 🤔\n".$this->shortHelp(), 'desconhecido'),
         };
@@ -156,10 +166,47 @@ class Assistant
         $tipo = $p['intent'] === 'receita' ? 'receita' : 'despesa';
 
         // centro de custo: identificado na mensagem ou perguntado (só entre os permitidos para quem lança)
+        if (! array_key_exists('cost_center_id', $p) && ! empty($p['cost_center_hint'])) {
+            // centro de custo citado explicitamente ("… centro de custo Obra 15")
+            $rules = $this->rules($s);
+            $allowed = ApprovalPolicy::allowedCostCenters($company->id, $rules);
+            $all = CostCenter::query()->where('company_id', $company->id)->where('active', true)->orderBy('name')->get();
+            $hit = $this->matchCostCenter($all, (string) $p['cost_center_hint']);
+            if ($hit && $allowed->contains('id', $hit->id)) {
+                $p['cost_center_id'] = $hit->id;
+            } else {
+                $restricted = $rules['cost_center_ids'] !== null;
+                $canCreate = ! $hit && Permissions::can('empresas.gerenciar');
+                $name = $hit ? $hit->name : Str::limit(Str::title(trim($p['cost_center_hint'])), 80, '');
+                $intro = $hit ? '🔒 Você não tem permissão para lançar no centro de custo "'.$hit->name.'".' : '⚠️ Não existe o centro de custo "'.$name.'" em '.$company->name.' para esta despesa.';
+                $opts = [];
+                $lines = [];
+                if (! $restricted) {
+                    $opts[] = ['op' => 'geral'];
+                    $lines[] = count($opts).' - Lançar em *Despesas gerais* (sem centro de custo)';
+                }
+                if ($canCreate) {
+                    $opts[] = ['op' => 'criar', 'name' => $name];
+                    $lines[] = count($opts).' - Criar o centro "'.$name.'" e lançar nele';
+                }
+                foreach ($allowed as $c) {
+                    $opts[] = ['op' => 'usar', 'id' => $c->id];
+                    $lines[] = count($opts).' - Lançar no centro "'.$c->name.'"';
+                }
+                if (! $opts) {
+                    return $this->out($intro.' Nenhum centro de custo disponível para você nesta empresa. Fale com o administrador.', 'bloqueado');
+                }
+                $question = $intro."\n".(! $restricted ? 'Posso lançar em Despesas gerais?' : 'Escolha um dos centros permitidos:')."\n".implode("\n", $lines)
+                    ."\n\nResponda com o número".(! $restricted ? ' (ou SIM para Despesas gerais)' : '').' ou NÃO para cancelar.';
+
+                return $this->ask($s, ['kind' => 'cc_missing', 'options' => $opts, 'company_id' => $company->id], $question, $p);
+            }
+        }
+
         if (! array_key_exists('cost_center_id', $p)) {
             $rules = $this->rules($s);
             $centers = ApprovalPolicy::allowedCostCenters($company->id, $rules);
-            $found = $centers->filter(fn ($c) => preg_match('/\b'.preg_quote(CategoryGuesser::norm($c->name), '/').'\b/u', CategoryGuesser::norm((string) $p['raw'])));
+            $found = $centers->filter(fn ($c) => $this->mentions((string) $p['raw'], $c->name));
             $restricted = $rules['cost_center_ids'] !== null;
             if ($found->count() === 1) {
                 $p['cost_center_id'] = $found->first()->id;
@@ -169,7 +216,7 @@ class Assistant
                 $opts = $centers->values();
 
                 return $this->ask($s, ['kind' => 'cost_center', 'options' => $opts->pluck('id')->all(), 'company_id' => $company->id, 'optional' => ! $restricted],
-                    "🏷️ Qual o centro de custo?\n".$opts->map(fn ($c, $i) => ($i + 1).' - '.$c->name)->implode("\n").($restricted ? '' : "\n0 - Sem centro de custo")."\n\nResponda com o número.", $p);
+                    "🏷️ Qual o centro de custo?\n".$opts->map(fn ($c, $i) => ($i + 1).' - '.$c->name)->implode("\n").($restricted ? '' : "\n0 - Despesas gerais (sem centro de custo)")."\n\nResponda com o número.", $p);
             } else {
                 $p['cost_center_id'] = null;
             }
@@ -347,6 +394,35 @@ class Assistant
             $parsed['implicit'] = false;
 
             return $this->launch($s, $parsed, $data['company_id'] ?? null, true);
+        }
+        if ($kind === 'cc_missing' && (($p['intent'] === 'escolha' && $p['choice'] >= 1) || $p['intent'] === 'sim')) {
+            $opt = $p['intent'] === 'sim' ? collect($data['options'])->firstWhere('op', 'geral') : ($data['options'][$p['choice'] - 1] ?? null);
+            if (! $opt) {
+                return $this->out('Número inválido. Responda com um dos números da lista ou NÃO para cancelar.', 'escolha', pending: true);
+            }
+            $pending->delete();
+            $parsed = $data['parsed'];
+            unset($parsed['cost_center_hint']);
+            if ($opt['op'] === 'criar') {
+                $cc = $this->newCostCenter($s, (string) $data['company_id'], (string) $opt['name']);
+                if (is_array($cc)) {
+                    return $cc;   // sem permissão
+                }
+                $parsed['cost_center_id'] = $cc->id;
+            } else {
+                $parsed['cost_center_id'] = $opt['op'] === 'usar' ? $opt['id'] : null;
+            }
+
+            return $this->launch($s, $parsed, $data['company_id']);
+        }
+        if ($kind === 'entity' && $p['intent'] === 'escolha') {
+            $id = $data['options'][$p['choice'] - 1] ?? null;
+            if (! $id) {
+                return $this->out('Número inválido. Responda com um dos números da lista ou NÃO para cancelar.', 'escolha', pending: true);
+            }
+            $pending->delete();
+
+            return $this->advise($s, $data['parsed'], CarbonImmutable::today(), $id);
         }
         if ($kind === 'cost_center' && $p['intent'] === 'escolha') {
             $id = $p['choice'] === 0 && ! empty($data['optional']) ? '' : ($data['options'][$p['choice'] - 1] ?? null);
@@ -647,6 +723,126 @@ class Assistant
         return $s['rules'] ?? ApprovalPolicy::forUser($s['user_id'] ?? null, $s['account_id']);
     }
 
+    // ------------------------------------------------------------------ consultor financeiro (1.1.9)
+
+    /** Economia, maiores gastos e comparação — sempre por entidade; números do sistema; IA só redige (plano com IA). */
+    private function advise(array $s, array $p, CarbonImmutable $today, ?string $companyId = null): array
+    {
+        $companies = Company::query()->where('active', true)->orderBy('name')->get();
+        $company = $companyId ? $companies->firstWhere('id', $companyId) : null;
+        $company ??= ! empty($p['company_hint']) ? $this->matchCompany($companies, $p['company_hint']) : null;
+        $company ??= ! empty($s['forced_company_id']) ? $companies->firstWhere('id', $s['forced_company_id']) : null;
+        $company ??= $companies->count() === 1 ? $companies->first() : null;
+        if (! $company && ! empty($p['business']) && $companies->where('person_type', 'pj')->count() === 1) {
+            $company = $companies->firstWhere('person_type', 'pj');
+        }
+        if (! $company) {
+            if ($companies->isEmpty()) {
+                return $this->out('Nenhuma entidade disponível para você.', 'bloqueado');
+            }
+
+            return $this->ask($s, ['kind' => 'entity', 'options' => $companies->pluck('id')->all()],
+                "De qual entidade?\n".$companies->values()->map(fn ($c, $i) => ($i + 1).' - '.($c->isPerson() ? '👤 ' : '🏢 ').$c->label())->implode("\n")."\n\nResponda com o número.", $p);
+        }
+        $useAi = $this->canUseAi($s);
+        $text = match ($p['intent']) {
+            'comparar' => $this->advisor->compare($company, (int) ($p['months'] ?? 3), $today, $s['account_id'], $useAi),
+            'maiores_gastos' => $this->advisor->biggest($company, $this->biggestPeriod($company, $p, $today), $s['account_id'], $useAi),
+            default => $this->advisor->savings($company, $today, $s['account_id'], $useAi),
+        };
+
+        return $this->out($text, $p['intent'], usedAi: str_contains($text, '🤖'));
+    }
+
+    /** Período dos "maiores gastos": o pedido; sem período e sem despesas neste mês, usa o mês passado. */
+    private function biggestPeriod(Company $company, array $p, CarbonImmutable $today): array
+    {
+        $per = $p['period'] ?? (new MessageInterpreter)->pastPeriod('', $today);
+        $asked = (bool) preg_match('/\b(hoje|ontem|semana|mes|ano|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b/u', CategoryGuesser::norm((string) ($p['raw'] ?? '')));
+        if (! $asked && ! Entry::query()->where('company_id', $company->id)->where('type', 'despesa')->whereBetween('due_date', [$per['from'], $per['to']])->exists()) {
+            $per = (new MessageInterpreter)->pastPeriod('mes passado', $today);
+        }
+
+        return $per;
+    }
+
+    // ------------------------------------------------------------------ centros de custo pelo WhatsApp (1.1.9)
+
+    /** "criar centro de custo Obra 15 [empresa X]" — administrador/gestor. */
+    private function createCostCenter(array $s, array $p): array
+    {
+        if ($deny = $this->denyWrite($s)) {
+            return $deny;
+        }
+        if (! Permissions::can('empresas.gerenciar')) {
+            return $this->out('🔒 Somente administrador ou gestor criam centros de custo.', 'bloqueado');
+        }
+        $name = trim((string) ($p['cost_center_name'] ?? ''));
+        if ($name === '') {
+            return $this->out('Diga o nome. Ex.: criar centro de custo Obra 15', 'criar_centro');
+        }
+        $companies = Company::query()->where('active', true)->orderBy('name')->get();
+        $company = ! empty($p['company_hint']) ? $this->matchCompany($companies, $p['company_hint']) : ($companies->count() === 1 ? $companies->first() : null);
+        $company ??= $s['default_company_id'] ? $companies->firstWhere('id', $s['default_company_id']) : null;
+        if (! $company) {
+            return $this->out('Em qual empresa? Mande de novo com o nome dela. Ex.: criar centro de custo '.$name.' empresa '.($companies->first()?->alias ?: $companies->first()?->name), 'criar_centro');
+        }
+        $cc = $this->newCostCenter($s, $company->id, $name);
+        if (is_array($cc)) {
+            return $cc;
+        }
+
+        return $this->out('✅ Centro de custo "'.$cc->name.'" pronto em '.$company->name.".\nJá pode usar: 250 combustível centro de custo ".$cc->name, 'criar_centro');
+    }
+
+    /** Cria (ou reaproveita, se já existir com o mesmo nome) um centro de custo. @return CostCenter|array resposta de bloqueio */
+    private function newCostCenter(array $s, string $companyId, string $name): CostCenter|array
+    {
+        if (! Permissions::can('empresas.gerenciar')) {
+            return $this->out('🔒 Somente administrador ou gestor criam centros de custo.', 'bloqueado');
+        }
+        $name = Str::limit(trim(strip_tags($name)), 80, '');
+        $existing = CostCenter::query()->where('company_id', $companyId)->get()->first(fn ($c) => trim(CategoryGuesser::norm($c->name)) === trim(CategoryGuesser::norm($name)));
+        if ($existing) {
+            if (! $existing->active) {
+                $existing->update(['active' => true]);
+            }
+
+            return $existing;
+        }
+        $cc = CostCenter::query()->create(['company_id' => $companyId, 'name' => $name, 'active' => true]);
+        app(AuditLogger::class)->log('centro_custo.criar', $cc, ['nome' => $name, 'origem' => $s['channel']], channel: $s['channel'] === 'whatsapp' ? 'whatsapp' : 'web');
+
+        return $cc;
+    }
+
+    /** Nome do centro citado na mensagem (sem acento, singular/plural). */
+    private function mentions(string $text, string $name): bool
+    {
+        $t = ' '.trim(CategoryGuesser::norm($text)).' ';
+        $n = trim(CategoryGuesser::norm($name));
+        $forms = array_unique([$n, rtrim($n, 's'), $n.'s']);
+        foreach ($forms as $f) {
+            if ($f !== '' && preg_match('/(?<![\p{L}\p{N}])'.preg_quote($f, '/').'(?![\p{L}\p{N}])/u', $t)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function matchCostCenter(Collection $centers, string $hint): ?CostCenter
+    {
+        $h = trim(CategoryGuesser::norm($hint));
+        $exact = $centers->filter(fn ($c) => in_array(trim(CategoryGuesser::norm($c->name)), [$h, rtrim($h, 's'), $h.'s'], true));
+        if ($exact->count() === 1) {
+            return $exact->first();
+        }
+        $partial = $centers->filter(fn ($c) => $this->mentions($hint, $c->name));
+
+        return $partial->count() === 1 ? $partial->first() : null;
+    }
+
     // ------------------------------------------------------------------ relatório sob demanda (1.1.7)
 
     /** "relatório" / "relatório mensal" / "relatório deste mês da empresa X": o mesmo texto dos envios automáticos, por entidade. */
@@ -770,15 +966,12 @@ class Assistant
         return null;
     }
 
+    /** IA liberada pelo plano do cliente (com IA) e com fornecedor disponível. Sem limite de uso por cliente (1.1.9). */
     private function canUseAi(array $s): bool
     {
         $account = Account::query()->with('subscription.plan')->find($s['account_id']);
-        $plan = $account?->plan();
-        if (! $plan || ! $plan->has('ai') || ! $this->ai->available()) {
-            return false;
-        }
 
-        return UsageCounter::current($s['account_id'])->ai_calls < $plan->ai_calls_month;
+        return $account !== null && $account->aiEnabled() && $this->ai->available();
     }
 
     private function remember(array $s, array $last): void
@@ -806,6 +999,8 @@ class Assistant
         return "👋 Sou o assistente do *WS Finanças em Dia*.\n\n*Lançar*\n• 100 de combustível\n• gastei 50 no almoço\n• recebi 3.000 de salário\n• paguei 350 de energia da empresa A\n• cadastre uma conta de 1.200 para pagar dia 20\n"
             ."• aluguel 1.100 dia 5 fixa (repete 12 meses)\n• geladeira 3.000 em 10x (parcelado)\n• paguei internet (marca a conta em aberto)\n\n*Consultar*\n• quanto tenho para pagar amanhã?\n• contas desta semana?\n"
             ."• contas vencidas?\n• quanto gastei hoje?\n• quanto gastei de combustível este mês?\n• quanto recebi este mês?\n• qual meu saldo?\n• despesas por categoria\n• relatório (semana passada) · relatório mensal\n\n"
+            ."*Consultor*\n• onde posso economizar?\n• quais são meus maiores gastos?\n• compare minhas despesas dos últimos 3 meses\n\n"
+            ."*Centros de custo*\n• 250 combustível centro de custo Obra 15\n• criar centro de custo Obra 15\n\n"
             ."*Aprovação* (administrador/gestor)\n• PENDENTES · APROVAR 1 · REJEITAR 1 · APROVAR TODOS\n\n*Corrigir*\n• DESFAZER (cancela o último)\n• CORRIGIR PARA 360 (muda o valor do último)\n\nTudo aparece na hora no painel.";
     }
 }

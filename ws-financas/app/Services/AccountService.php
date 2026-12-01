@@ -22,13 +22,13 @@ class AccountService
     /**
      * @param  array{name:string, person_type:string, document?:?string, email:string, phone?:?string, company_name:string, admin_name:string, admin_email:string, password:string}  $d
      */
-    public function register(array $d, Plan $plan, string $cycle = 'monthly', ?int $trialDays = null): array
+    public function register(array $d, Plan $plan, string $cycle = 'monthly', ?int $trialDays = null, bool $withAi = false): array
     {
         if (User::query()->where('email', mb_strtolower($d['admin_email']))->exists()) {
             throw new BusinessRule('Já existe um usuário com este e-mail. Entre com ele ou recupere a senha.', 'email');
         }
 
-        return DB::transaction(function () use ($d, $plan, $cycle, $trialDays) {
+        return DB::transaction(function () use ($d, $plan, $cycle, $trialDays, $withAi) {
             $account = Account::query()->create(['name' => $d['name'], 'person_type' => $d['person_type'], 'document' => $d['document'] ?? null,
                 'email' => mb_strtolower($d['email']), 'phone' => $d['phone'] ?? null, 'status' => 'active']);
             $user = User::query()->create(['name' => $d['admin_name'], 'email' => mb_strtolower($d['admin_email']), 'password' => $d['password']]);
@@ -39,7 +39,7 @@ class AccountService
 
                 return [$company];
             });
-            $this->billing->startTrial($account, $plan, $cycle, $trialDays);
+            $this->billing->startTrial($account, $plan, $cycle, $trialDays, $withAi);
             $this->audit->log('cliente.cadastrar', $account, ['plano' => $plan->code], accountId: $account->id, userId: $user->id);
 
             return [$account, $user, $company];

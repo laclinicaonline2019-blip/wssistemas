@@ -21,6 +21,8 @@ final class SecretGuard
     /** Campos exibidos ao destinatário que vieram do .env com credencial dentro (preenchido em boot()). @var list<string> */
     private static array $issues = [];
 
+    private static bool $withStored = false;
+
     /** @return array<string, string> nome legível => valor (só credenciais com 6+ caracteres) */
     public static function secrets(): array
     {
@@ -37,6 +39,18 @@ final class SecretGuard
             'ASAAS_WEBHOOK_TOKEN' => config('services.asaas.webhook_token'),
             'ANTHROPIC_API_KEY' => config('services.anthropic.key'),
         ];
+        // 1.1.9: chaves de IA cadastradas no painel (guardadas criptografadas) — conferidas no envio de cada e-mail
+        if (self::$withStored) {
+            try {
+                if (\App\Services\Ai\AiGateway::tablesReady()) {
+                    foreach (\App\Models\AiProvider::query()->get() as $p) {
+                        $list['Chave de IA ('.$p->code.')'] = $p->keyOrNull();
+                    }
+                }
+            } catch (\Throwable) {
+                // banco indisponível: segue com as credenciais do .env
+            }
+        }
         $out = [];
         foreach ($list as $name => $v) {
             $v = trim((string) $v);
@@ -92,6 +106,16 @@ final class SecretGuard
 
     /** Ouvinte de MessageSending: bloqueia qualquer e-mail que contenha credencial. */
     public static function inspect(MessageSending $event): void
+    {
+        self::$withStored = true;
+        try {
+            self::inspectMessage($event);
+        } finally {
+            self::$withStored = false;
+        }
+    }
+
+    private static function inspectMessage(MessageSending $event): void
     {
         $m = $event->message;
         $parts = ['assunto' => $m->getSubject()];

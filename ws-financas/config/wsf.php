@@ -71,6 +71,15 @@ return [
         // off | auto (só usa a IA quando as regras não entendem) — custo controlado por limite do plano.
         'mode' => env('WSF_IA', 'auto'),
         'effort' => env('WSF_IA_ESFORCO', 'low'),
+        // 1.1.9: tempo máximo de espera por resposta do fornecedor (segundos) e pausa automática após falhas seguidas
+        'timeout' => (int) env('WSF_IA_TEMPO_LIMITE', 20),
+        'pause_after_failures' => 3,
+        'pause_minutes' => 5,
+        // Só fora da produção: aponta um fornecedor para um simulador local (testes). Ignorado em produção.
+        'url_override' => [
+            'groq' => env('WSF_IA_URL_GROQ'), 'openai' => env('WSF_IA_URL_OPENAI'), 'gemini' => env('WSF_IA_URL_GEMINI'),
+            'anthropic' => env('WSF_IA_URL_ANTHROPIC'), 'deepseek' => env('WSF_IA_URL_DEEPSEEK'),
+        ],
     ],
 
     'categories' => [

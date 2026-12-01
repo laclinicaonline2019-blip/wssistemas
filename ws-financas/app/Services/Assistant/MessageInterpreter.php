@@ -68,6 +68,36 @@ class MessageInterpreter
             return ['intent' => 'rejeitar', 'choice' => (int) $m[2]] + $r;
         }
 
+        // --- centro de custo novo (1.1.9): "criar centro de custo Obra 15 [empresa X]"
+        if (preg_match('/^(?:criar|cria|crie|cadastrar|cadastra|cadastre|adicionar|adiciona|adicione|novo|nova|incluir|inclua)\s+(?:um\s+|o\s+)?(?:novo\s+)?centro\s+de\s+custos?\s+(.+)$/iu', $raw, $m)) {
+            $name = trim($m[1], " \t.!?\"'");
+            $r['company_hint'] = $this->companyHint($raw, $n);
+            if ($r['company_hint']) {
+                $name = trim(preg_replace('/\s*\b(da|na|para a|pra)?\s*empresa\s+'.preg_quote($r['company_hint'], '/').'\b.*$/iu', '', $name) ?? $name);
+            }
+
+            return ['intent' => 'criar_centro', 'cost_center_name' => Str::limit($name, 80, '')] + $r;
+        }
+
+        // --- consultor (1.1.9): economia, maiores gastos, comparação — números sempre calculados pelo sistema
+        $launchLike = (bool) preg_match('/\b(paguei|pagamos|gastei|gastamos|comprei|compramos|recebi|recebemos)\b/u', $n) && $this->amount($raw) !== null;
+        if (! $launchLike) {
+            $advice = match (true) {
+                (bool) preg_match('/\b(compar\w*|evolucao|evoluiu|variacao)\b/u', $n) => 'comparar',
+                (bool) preg_match('/\b(maior(es)? (gasto|gastos|despesa|despesas|custo|custos)|onde (eu )?(mais )?gast\w* mais|onde (eu )?mais gast\w*|com o que (eu )?mais gast\w*|(gasto|gastos|despesa|despesas) mais alt\w*|top (gastos|despesas))\b/u', $n) => 'maiores_gastos',
+                (bool) preg_match('/\b(economiz\w*|poupar|reduzir|diminuir|cortar|enxugar|gastar menos|sobrar mais|saude financeira|melhorar (a |as |minha |minhas |meu |meus )*(financas|financeiro|situacao|vida financeira)|dicas?|conselhos?|orientac\w*|sugest\w*)\b/u', $n) => 'economia',
+                default => null,
+            };
+            if ($advice) {
+                $r['company_hint'] = $this->companyHint($raw, $n);
+                $r['months'] = $this->monthsAsked($n);
+                $r['period'] = $advice === 'maiores_gastos' ? $this->pastPeriod($n, $today) : null;
+                $r['business'] = (bool) preg_match('/\b(empresa|negocio|cnpj|firma|loja)\b/u', $n);
+
+                return ['intent' => $advice] + $r;
+            }
+        }
+
         // --- relatório da entidade (semana/mês), o mesmo enviado automaticamente
         if (preg_match('/^(me (manda|envia|mostra|mostre) (o )?)?(relatorio|relatorios)\b(.*)$/u', $n, $m)) {
             $rest = $m[5];
@@ -108,6 +138,12 @@ class MessageInterpreter
         $r['company_hint'] = $this->companyHint($raw, $n);
         if ($r['company_hint']) {
             $work = preg_replace('/\b(da|na|pela|para a|pra|p\/)?\s*empresa\s+'.preg_quote($r['company_hint'], '/').'\b/iu', ' ', $work) ?? $work;
+        }
+        // centro de custo citado de forma explícita ("… centro de custo Obra 15", "… cc Obra 15") — antes dos valores,
+        // para o "15" do nome não virar valor
+        if (preg_match('/\b(?:n[oa]\s+|para\s+o\s+|pro\s+|do\s+)?(?:centro\s+de\s+custos?|c\.?c\.?)\s*:?\s+((?!empresa\b|de\b|da\b|do\b)[\p{L}\p{N}][\p{L}\p{N}\-]*(?:\s+(?!empresa\b|dia\b|vence\b|em\b|de\b|da\b|do\b|fixa\b|ontem\b|hoje\b)[\p{L}\p{N}\-]+){0,3})/iu', $work, $m)) {
+            $r['cost_center_hint'] = trim($m[1]);
+            $work = str_replace($m[0], ' ', $work);
         }
 
         // parcelas: "em 10x", "10 vezes", "em 3 parcelas"
@@ -285,6 +321,21 @@ class MessageInterpreter
             (bool) preg_match('/\b(proximo mes|mes que vem)\b/u', $n) => ['from' => $today->addMonthNoOverflow()->startOfMonth()->toDateString(), 'to' => $today->addMonthNoOverflow()->endOfMonth()->toDateString(), 'label' => 'no próximo mês'],
             default => ['from' => $today->startOfMonth()->toDateString(), 'to' => $today->endOfMonth()->toDateString(), 'label' => 'neste mês'],
         };
+    }
+
+    /** "últimos três meses", "6 meses", "trimestre", "semestre" → quantidade de meses (2 a 12; padrão 3). */
+    private function monthsAsked(string $n): int
+    {
+        $words = ['dois' => 2, 'duas' => 2, 'tres' => 3, 'quatro' => 4, 'cinco' => 5, 'seis' => 6, 'sete' => 7, 'oito' => 8, 'nove' => 9, 'dez' => 10, 'onze' => 11, 'doze' => 12];
+        $k = match (true) {
+            (bool) preg_match('/\b(\d{1,2})\s+mes(es)?\b/u', $n, $m) => (int) $m[1],
+            (bool) preg_match('/\b('.implode('|', array_keys($words)).')\s+mes(es)?\b/u', $n, $m) => $words[$m[1]],
+            str_contains($n, 'semestre') => 6,
+            (bool) preg_match('/\b(ano|anual|12 meses)\b/u', $n) => 12,
+            default => 3,
+        };
+
+        return max(2, min(12, $k));
     }
 
     private function companyHint(string $raw, string $n): ?string

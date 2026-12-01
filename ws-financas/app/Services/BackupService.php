@@ -18,11 +18,12 @@ class BackupService
 {
     public const TABLES = ['plans', 'accounts', 'users', 'memberships', 'companies', 'company_access', 'subscriptions', 'invoices', 'subscription_events', 'webhook_events',
         'platform_settings', 'bank_accounts', 'entries', 'debts', 'company_settings', 'local_imports',
-        'cost_centers', 'company_categories', 'budgets', 'report_preferences', 'report_runs', 'plan_change_requests', 'import_batches', 'whatsapp_contacts', 'whatsapp_messages', 'whatsapp_pendings',
+        'cost_centers', 'company_categories', 'budgets', 'report_preferences', 'report_runs', 'plan_change_requests', 'import_batches',
+        'ai_providers', 'plan_ai_prices', 'subscription_ai', 'whatsapp_contacts', 'whatsapp_messages', 'whatsapp_pendings',
         'usage_counters', 'audit_logs', 'audit_chain_head', 'password_reset_tokens'];
 
     /** Chave primária de cada tabela (para repor só o que falta, sem sobrescrever). */
-    private const PK = ['company_settings' => 'company_id', 'platform_settings' => 'key', 'whatsapp_pendings' => 'phone_hash', 'password_reset_tokens' => 'email'];
+    private const PK = ['ai_providers' => 'code', 'plan_ai_prices' => 'plan_id', 'subscription_ai' => 'subscription_id', 'company_settings' => 'company_id', 'platform_settings' => 'key', 'whatsapp_pendings' => 'phone_hash', 'password_reset_tokens' => 'email'];
 
     private const MAGIC = 'WSFB1';
 

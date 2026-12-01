@@ -74,6 +74,21 @@ Fluxo: o cliente escolhe o plano em *Assinatura* → o sistema cria o cliente e 
 
 Régua: teste grátis → cobrança no fim do teste → vencida = *em atraso* (aviso, acesso normal) → após `WSF_CARENCIA_DIAS` = *suspensa* (somente consulta e exportação; dados preservados) → pagou = *ativa*. Cancelamento vale no fim do período. O proprietário pode prorrogar teste, trocar plano, suspender, reativar, cancelar e dar baixa manual — tudo vai para o histórico.
 
-## IA (Claude) — opcional
+## Inteligência artificial (1.1.9) — vários fornecedores, configurados pelo painel
+
+*Proprietário → Inteligência Artificial* (sem editar código nem o `.env`):
+
+1. Em **Groq** (ou outro fornecedor): marque "Ativo", cole a chave (console.groq.com/keys), modelo `openai/gpt-oss-20b`, informe os preços por milhão de tokens (groq.com/pricing) e **Salvar**.
+2. **Testar conexão** — mostra o modelo, o tempo de resposta e os tokens; em caso de falha, o motivo (chave recusada, modelo inexistente, limite 429, fora do ar).
+3. Em *Configuração geral*: **principal** = Groq; **secundário** (opcional) = outro fornecedor com chave. IA ligada.
+4. Em *Planos e preços*: marque "Vender este plano também com IA" e informe o preço com IA (0 = grátis).
+
+* Chaves criptografadas com a `APP_KEY` (trocar a `APP_KEY` exige recadastrar as chaves; o painel avisa). Só os 4 últimos caracteres aparecem.
+* O principal falhou (fora do ar, 429, demora, chave recusada) → o secundário responde. Falhas seguidas pausam o fornecedor por alguns minutos; sem fornecedor disponível, o sistema responde pelas regras (sem erro para o cliente).
+* Teto diário opcional (R$ estimados) e cotação do dólar para o custo estimado. Sem limite por cliente.
+* Dados enviados: texto da mensagem com CPF/CNPJ/e-mail/telefone mascarados; nas orientações, só totais por categoria/mês. Nada de conteúdo nos registros de uso.
+* Sem configuração no painel, continua valendo `ANTHROPIC_API_KEY` do `.env` (como na 1.1.8).
+
+## IA (Claude) pelo .env — modo antigo (até a 1.1.8)
 
 `ANTHROPIC_API_KEY` + `WSF_IA=auto`. As mensagens comuns são entendidas por regras (sem custo, sem IA). A IA entra **só** quando: (1) as regras não entendem a mensagem — ela apenas extrai os campos (tipo, valor, data, categoria, período da consulta) em JSON com esquema fechado; lançamentos vindos da IA **sempre pedem confirmação** e, nas consultas, os números são calculados no banco (a IA nunca informa valores); (2) a descrição não se encaixa em nenhuma categoria — a IA escolhe uma da lista (fora da lista é descartada); (3) a "Análise do Claude" do fechamento. Recebe apenas o texto da mensagem e os nomes das empresas. Modelo padrão `claude-opus-5-5` com esforço baixo e fallback de recusa no servidor; para reduzir custo use `WSF_AI_MODEL=claude-haiku-5-5`. Chamadas e tokens (entrada/saída) são contados por cliente e por mês (`usage_counters`) e limitados pelo plano (`ai_calls_month`); atingido o limite, o assistente segue só com as regras. `WSF_IA=off` desliga.
