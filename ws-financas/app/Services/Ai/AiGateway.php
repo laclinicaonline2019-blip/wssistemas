@@ -39,6 +39,9 @@ class AiGateway
 
     private static ?bool $tables = null;
 
+    /** Chamadas desta requisição (para o simulador do painel). @var list<array> */
+    public static array $trace = [];
+
     /** Há algum fornecedor utilizável agora? */
     public function available(): bool
     {
@@ -305,6 +308,8 @@ class AiGateway
         if (! self::tablesReady()) {
             return;
         }
+        self::$trace[] = ['provider' => $p['code'], 'model' => $p['model'], 'feature' => $feature, 'status' => $status, 'error_code' => $code, 'http' => $http,
+            'input_tokens' => $in, 'output_tokens' => $out, 'cost_usd_micros' => (int) round(($in * $p['price_in'] + $out * $p['price_out'])), 'ms' => (int) round((microtime(true) - $t0) * 1000), 'fallback' => $fallback];
         try {
             $cost = (int) round(($in * $p['price_in'] + $out * $p['price_out']));   // US$/1M tokens × tokens = micro-US$
             AiUsageLog::query()->create(['account_id' => $accountId, 'provider' => $p['code'], 'model' => mb_substr($p['model'], 0, 120), 'feature' => $feature,

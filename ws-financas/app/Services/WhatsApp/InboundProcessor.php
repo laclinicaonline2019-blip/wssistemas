@@ -154,6 +154,8 @@ class InboundProcessor
         ], $msg['text']);
 
         $log->update(['status' => 'processed', 'intent' => $result['intent'], 'entry_id' => $result['entry_ids'][0] ?? null, 'used_ai' => $result['used_ai']]);
+        // 1.1.10: por que a IA foi (ou não) usada nesta mensagem — visível no diagnóstico do painel, sem conteúdo
+        WebhookDiagnostics::info('ia', ['mensagem' => WebhookDiagnostics::ref($msg['wamid'] ?? null), 'usada' => (bool) $result['used_ai'], 'motivo' => $result['ai_reason'] ?? null]);
 
         return $this->reply($msg['from'], $account->id, $result['reply']);
     }

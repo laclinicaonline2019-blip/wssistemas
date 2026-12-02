@@ -160,6 +160,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::get('/uso', [Admin\DashboardController::class, 'usage'])->name('usage');
         Route::get('/ia', [Admin\AiController::class, 'index'])->name('ai');
         Route::post('/ia/configuracao', [Admin\AiController::class, 'settings'])->name('ai.settings');
+        Route::post('/ia/simular', [Admin\AiController::class, 'simulate'])->middleware('throttle:30,1')->name('ai.simulate');
         Route::post('/ia/fornecedor/{code}', [Admin\AiController::class, 'saveProvider'])->where('code', '[a-z]+')->name('ai.provider');
         Route::post('/ia/fornecedor/{code}/testar', [Admin\AiController::class, 'test'])->where('code', '[a-z]+')->middleware('throttle:10,1')->name('ai.test');
         Route::get('/sistema', [Admin\SystemController::class, 'index'])->name('system');

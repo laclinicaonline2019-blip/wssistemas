@@ -48,6 +48,9 @@ class AiController extends Controller
             'accounts' => app(TenantContext::class)->runAsSystem(fn () => Account::query()->pluck('name', 'id')),
             'failures' => AiUsageLog::query()->where('status', '<>', 'ok')->orderByDesc('id')->limit(30)->get(),
             'today' => AiUsageLog::query()->where('created_at', '>=', today())->selectRaw('COUNT(*) calls, SUM(cost_usd_micros) cost')->first(),
+            // 1.1.10: quais clientes têm a IA liberada (plano com IA) — sem isso o WhatsApp responde só pelas regras
+            'eligibility' => app(TenantContext::class)->runAsSystem(fn () => Account::query()->with('subscription.plan')->whereIn('status', ['active'])->orderBy('name')->limit(200)->get()
+                ->map(fn ($a) => ['id' => $a->id, 'nome' => $a->name, 'plano' => $a->plan()?->name, 'ia' => $a->aiEnabled()])),
         ]);
     }
 
@@ -104,6 +107,40 @@ class AiController extends Controller
             ->map(fn ($c) => AiCatalog::name($c))->implode(', ');
 
         return back()->with('ok', 'Configuração da IA salva.'.($warn ? ' Atenção: sem chave cadastrada em '.$warn.'.' : ''));
+    }
+
+    /**
+     * Simulador (1.1.10): processa uma mensagem como se viesse do WhatsApp de um cliente — mesmo fluxo real (regras → IA →
+     * lançamento/consulta) — e DESFAZ tudo no fim (transação revertida): nada é gravado para o cliente. Mostra se a IA foi
+     * acionada, o motivo, tokens, custo e a resposta. O consumo de IA do teste é registrado como "simulador", sem cliente.
+     */
+    public function simulate(Request $request): RedirectResponse
+    {
+        $d = $request->validate(['account_id' => ['required', 'string', 'max:40'], 'texto' => ['required', 'string', 'max:500']]);
+        $account = app(TenantContext::class)->runAsSystem(fn () => Account::query()->with('subscription.plan')->find($d['account_id']));
+        if (! $account) {
+            return back()->with('error', 'Cliente não encontrado.');
+        }
+        $admin = \App\Models\Membership::query()->withoutGlobalScopes()->where('account_id', $account->id)->where('role', 'admin')->where('status', 'active')->orderBy('created_at')->first();
+        AiGateway::$trace = [];
+        \Illuminate\Support\Facades\DB::beginTransaction();
+        try {
+            $r = app(\App\Services\Assistant\Assistant::class)->handle([
+                'account_id' => $account->id, 'key' => 'simulador:'.$request->user()->id.':'.$account->id, 'channel' => 'whatsapp', 'role' => 'admin', 'company_ids' => null,
+                'default_company_id' => null, 'can_write' => $account->canWrite(), 'user_id' => $admin?->user_id,
+            ], $d['texto']);
+        } catch (\Throwable $e) {
+            $r = ['reply' => 'Erro ao processar: '.class_basename($e), 'intent' => 'erro', 'entry_ids' => [], 'used_ai' => false, 'ai_reason' => 'erro'];
+        } finally {
+            \Illuminate\Support\Facades\DB::rollBack();   // nada fica gravado
+        }
+        foreach (AiGateway::$trace as $t) {
+            AiUsageLog::query()->create(['account_id' => null, 'feature' => 'simulador'] + array_diff_key($t, ['feature' => 1]));
+        }
+        $sim = ['cliente' => $account->name, 'texto' => $d['texto'], 'resposta' => $r['reply'], 'intencao' => $r['intent'], 'ia' => (bool) $r['used_ai'],
+            'motivo' => $r['ai_reason'] ?? null, 'lancamentos' => count($r['entry_ids'] ?? []), 'plano_com_ia' => $account->aiEnabled(), 'chamadas' => AiGateway::$trace];
+
+        return redirect()->to(route('admin.ai').'#simulador')->with('sim', $sim)->withInput();
     }
 
     public function test(string $code, AiGateway $gateway): RedirectResponse

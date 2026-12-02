@@ -274,8 +274,10 @@ class WhatsAppIntegrationTest extends TestCase
         $this->assertStringContainsString('Confira a data', $this->reply());
         $this->send('não');
 
-        $this->send('gastei no mercado');                         // sem valor
-        $this->assertStringContainsString('Qual é o valor?', $this->reply());
+        $this->send('gastei no mercado');                         // sem valor: pergunta e continua com a resposta (1.1.10)
+        $this->assertStringContainsString('Qual foi o valor de "Mercado"?', $this->reply());
+        $this->send('quarenta e cinco');
+        $this->assertSame([4500, 'Mercado'], [$this->entries()->last()->amount_cents, $this->entries()->last()->description]);
 
         $this->send('gastei 45');                                 // sem descrição
         $this->assertStringContainsString('Confirma?', $this->reply());
@@ -284,7 +286,7 @@ class WhatsAppIntegrationTest extends TestCase
 
         $this->send('fiz uma compra estranha');                   // sem IA e sem entender
         $this->assertStringContainsString('Não entendi', $this->reply());
-        $this->assertCount(4, $this->entries());
+        $this->assertCount(5, $this->entries());
     }
 
     public function test_data_da_mensagem_entregue_com_atraso(): void
@@ -391,25 +393,43 @@ class WhatsAppIntegrationTest extends TestCase
 
     // ============================================================ IA e consumo
 
-    public function test_ia_interpreta_quando_as_regras_nao_entendem_e_sempre_confirma(): void
+    public function test_ia_aciona_quando_as_regras_nao_tem_certeza_e_so_confirma_em_desacordo(): void
     {
         $ai = new FakeAi;
         $this->app->instance(AiInterpreter::class, $ai);
         [$a] = $this->makeClient('profissional');
         $this->contact($a);
 
+        // valor por extenso: regras e IA concordam (despesa de R$ 89,90) → lança direto, com a descrição da IA
         $ai->queue[] = ['intent' => 'despesa', 'amount' => 89.9, 'date' => '2026-11-16', 'paid' => true, 'description' => 'Tênis de corrida', 'company' => null,
             'installments' => null, 'recurring' => false, 'category' => 'Compras', 'period' => null, 'ambiguous' => false];
         $this->send('torrei oitenta e nove e noventa num tênis de corrida');
-        $this->assertStringContainsString('Confirma?', $this->reply());
-        $this->assertCount(0, $this->entries(), 'resultado da IA nunca é lançado sem confirmação');
-        $this->send('sim');
+        $this->assertSame(1, $ai->sent);
         $e = $this->entries()->sole();
-        $this->assertSame([8990, 'Compras'], [$e->amount_cents, $e->category]);
+        $this->assertSame([8990, 'Compras', 'Tênis de corrida'], [$e->amount_cents, $e->category, $e->description]);
         $this->assertTrue(WhatsappMessage::query()->where('direction', 'in')->where('used_ai', true)->exists());
-
         $u = UsageCounter::current($a->id);
         $this->assertSame([1, 120, 30], [(int) $u->ai_calls, (int) $u->ai_input_tokens, (int) $u->ai_output_tokens]);
+
+        // regras não entendem; IA entende → pede confirmação (nunca lança sozinha)
+        $ai->queue[] = ['intent' => 'receita', 'amount' => 300, 'date' => '2026-11-16', 'paid' => true, 'description' => 'Venda de bolo', 'company' => null,
+            'installments' => null, 'recurring' => false, 'category' => 'Vendas', 'period' => null, 'ambiguous' => false];
+        $this->send('aquele bolo da Dona Maria saiu por 300, já caiu aqui');
+        $this->assertStringContainsString('Confirma?', $this->reply());
+        $this->assertCount(1, $this->entries(), 'resultado da IA em desacordo com as regras nunca é lançado sem confirmação');
+        $this->send('sim');
+        $this->assertSame([30000, 'receita'], [$this->entries()->last()->amount_cents, $this->entries()->last()->type]);
+
+        // valor que NÃO está na mensagem: descartado — o assistente pergunta o valor
+        $ai->queue[] = ['intent' => 'despesa', 'amount' => 999, 'date' => null, 'paid' => true, 'description' => 'Conserto', 'company' => null,
+            'installments' => null, 'recurring' => false, 'category' => null, 'period' => null, 'ambiguous' => false];
+        $this->send('mandei consertar a geladeira e foi caro demais, registra aí');
+        $this->assertStringContainsString('Qual foi o valor', $this->reply());
+        $this->assertCount(2, $this->entries());
+        $this->send('duzentos e dez');
+        $this->assertStringContainsString('Confirma? Despesa paga de R$ 210,00 — Conserto', $this->reply());   // tipo e descrição vieram da IA
+        $this->send('sim');
+        $this->assertSame([21000, 'Conserto'], [$this->entries()->last()->amount_cents, $this->entries()->last()->description]);
     }
 
     public function test_ia_so_extrai_a_pergunta_e_os_numeros_vem_do_banco(): void

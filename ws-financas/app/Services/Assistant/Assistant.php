@@ -46,10 +46,30 @@ class Assistant
      * @param  array{account_id:string, key:string, channel:string, role:string, company_ids:?array, default_company_id:?string, can_write:bool, user_id:?string, forced_company_id?:?string, base_date?:?string, rules?:array}  $s
      * @return array{reply:string, intent:string, entry_ids:list<string>, pending:bool, used_ai:bool}
      */
+    /** Motivo do uso (ou não) da IA na mensagem atual — vai para o diagnóstico e para o simulador do painel. */
+    private string $aiReason = 'regras';
+
+    private bool $aiUsed = false;
+
+    private ?array $lastParsed = null;
+
     public function handle(array $s, string $text): array
     {
-        return $this->ctx->runFor($s['account_id'], fn () => $this->dispatch($s, trim($text)), $s['company_ids'], $s['role'], $s['user_id']);
+        $this->aiReason = 'regras';
+        $this->aiUsed = false;
+        $this->lastParsed = null;
+        $out = $this->ctx->runFor($s['account_id'], fn () => $this->dispatch($s, trim($text)), $s['company_ids'], $s['role'], $s['user_id']);
+        $out['used_ai'] = $out['used_ai'] || $this->aiUsed;
+        $out['ai_reason'] = $this->aiReason;
+        $this->remember_context($s, trim($text), $out);
+
+        return $out;
     }
+
+    /** Intenções que as regras resolvem sempre (sem custo de IA). */
+    private const FIXED = ['sim', 'nao', 'escolha', 'ajuda', 'desfazer', 'corrigir', 'pendentes', 'aprovar', 'rejeitar', 'criar_centro', 'relatorio'];
+
+    private const QUERY_INTENTS = ['consulta_pagar', 'consulta_receber', 'consulta_gastos', 'consulta_recebido', 'saldo', 'por_categoria', 'resumo', 'economia', 'maiores_gastos', 'comparar', 'relatorio'];
 
     private function dispatch(array $s, string $text): array
     {
@@ -68,21 +88,39 @@ class Assistant
             return $this->out('Não há nada aguardando confirmação. '.$this->shortHelp(), $p['intent']);
         }
 
-        if ($p['intent'] === 'desconhecido' && $this->canUseAi($s)) {
-            // minimização (LGPD): a pessoa física vai só como "Pessoal"; empresas (CNPJ) pelo nome, para identificar a citada
-            $visible = Company::query()->where('active', true)->get();
-            $labels = $visible->mapWithKeys(fn ($c) => [($c->isPerson() ? 'Pessoal'.($visible->where('person_type', 'pf')->count() > 1 ? ' '.$c->id : '') : $c->name) => $c->name]);
-            $aiParsed = $this->ai->interpret($s['account_id'], $text, $labels->keys()->all(), $today);
-            if ($aiParsed) {
-                if (! empty($aiParsed['company_hint']) && isset($labels[$aiParsed['company_hint']])) {
-                    $aiParsed['company_hint'] = $labels[$aiParsed['company_hint']];
-                }
-                $p = $aiParsed;
-                if ($p['period_q']) {
-                    $p['period'] = $p['period_q'];
+        // 1) pergunta complementar ("e no mês passado?", "e de combustível?") → retoma a consulta anterior, sem IA
+        if (($follow = $this->followUp($s, $p, $text, $base)) !== null) {
+            $p = $follow;
+        } elseif ($this->needsAi($p)) {
+            // 2) regras sem certeza (ou não entenderam) → IA interpreta; valores sempre conferidos com o texto pelo sistema
+            $reason = $this->aiBlockedReason($s);
+            if ($reason !== null) {
+                $this->aiReason = $reason;
+            } else {
+                // minimização (LGPD): a pessoa física vai só como "Pessoal"; empresas (CNPJ) pelo nome, para identificar a citada
+                $visible = Company::query()->where('active', true)->get();
+                $labels = $visible->mapWithKeys(fn ($c) => [($c->isPerson() ? 'Pessoal'.($visible->where('person_type', 'pf')->count() > 1 ? ' '.$c->id : '') : $c->name) => $c->name]);
+                $centers = CostCenter::query()->whereIn('company_id', $visible->pluck('id'))->where('active', true)->pluck('name')->unique()->values()->all();
+                $aiParsed = $this->ai->interpret($s['account_id'], $text, $labels->keys()->all(), $today, $this->context($s)['turns'] ?? [], $centers);
+                if ($aiParsed && $aiParsed['intent'] !== 'desconhecido') {
+                    if (! empty($aiParsed['company_hint'])) {
+                        // só entidades autorizadas para este número/usuário; qualquer outra sugestão da IA é ignorada
+                        $aiParsed['company_hint'] = $labels[$aiParsed['company_hint']] ?? null;
+                    }
+                    $p = $this->mergeAi($p, $aiParsed, $today);
+                    $this->aiReason = 'ia';
+                    $this->aiUsed = true;
+                } else {
+                    $this->aiReason = $aiParsed ? 'ia_nao_financeiro' : 'ia_indisponivel';
+                    $this->aiUsed = (bool) $aiParsed;
                 }
             }
+            // pergunta da IA para esclarecer (fora de lançamentos, que têm perguntas próprias de valor/empresa/centro)
+            if (! empty($p['ai_ambiguous']) && ! empty($p['clarify']) && ! in_array($p['intent'], ['despesa', 'receita', 'pagar'], true) && empty($p['clarified'])) {
+                return $this->ask($s, ['kind' => 'clarify', 'text' => $text], '🤔 '.$p['clarify'], $p);
+            }
         }
+        $this->lastParsed = $p;
 
         return match ($p['intent']) {
             'ajuda' => $this->out($this->help(), 'ajuda'),
@@ -97,6 +135,7 @@ class Assistant
             'relatorio' => $this->report($s, $p, $today),
             'economia', 'maiores_gastos', 'comparar' => $this->advise($s, $p, $today),
             'criar_centro' => $this->createCostCenter($s, $p),
+            'conversa' => $this->converse($s, $p, $text, $today),
             'despesa', 'receita', 'pagar' => $this->launch($s, $p),
             default => $this->out("Não entendi. 🤔\n".$this->shortHelp(), 'desconhecido'),
         };
@@ -123,8 +162,9 @@ class Assistant
         }
 
         // "paguei a luz" / "paguei 350 de energia" → procura conta em aberto
-        if ($p['intent'] === 'pagar' || ($p['intent'] === 'despesa' && $p['paid'] && $p['description'] !== '')) {
-            $open = $this->findOpenBills($company, (string) $p['description']);
+        if ($p['intent'] === 'pagar' || ($p['intent'] === 'despesa' && $p['paid'] && $p['description'] !== '' && empty($p['new_expense']))) {
+            // gasto novo com descrição parecida com uma conta em aberto só marca a conta se TODAS as palavras baterem
+            $open = $this->findOpenBills($company, (string) $p['description'], $p['intent'] !== 'pagar');
             if ($open->count() === 1) {
                 if (! empty($p['ai']) && ! $confirmed) {
                     return $this->ask($s, ['kind' => 'confirm', 'action' => ['op' => 'pay', 'entry_id' => $open->first()->id, 'amount_cents' => $p['amount_cents']]],
@@ -138,7 +178,15 @@ class Assistant
                     "Encontrei mais de uma conta em aberto. Qual você pagou?\n".$open->values()->map(fn ($e, $i) => ($i + 1).' - '.$this->billLine($e))->implode("\n")."\n\nResponda com o número.", $p);
             }
             if ($p['intent'] === 'pagar') {
-                return $this->out('Não achei conta em aberto com "'.($p['description'] ?: $p['raw']).'" em '.$company->name.'. Para lançar como nova despesa já paga, mande com o valor. Ex.: paguei '.Str::lower($p['description'] ?: 'luz').' 230', 'pagar');
+                if (! $p['amount_cents']) {
+                    return $this->ask($s, ['kind' => 'amount_missing', 'company_id' => $company->id],
+                        'Não achei conta em aberto com "'.($p['description'] ?: 'essa descrição').'" em '.$company->name.".\nSe é um gasto novo, qual foi o valor? (ex.: 120 ou cento e vinte)\nOu responda NÃO para cancelar.",
+                        ['intent' => 'despesa', 'paid' => true] + $p);
+                }
+                // "paguei X" sem conta em aberto: vira despesa nova paga, com confirmação
+                $p['intent'] = 'despesa';
+                $p['paid'] = true;
+                $p['no_bill'] = true;
             }
         }
 
@@ -160,7 +208,10 @@ class Assistant
         }
 
         if (! $p['amount_cents']) {
-            return $this->out('Qual é o valor? Mande de novo com o valor. Ex.: '.($p['intent'] === 'receita' ? 'recebi 5.000 de um cliente' : 'paguei 350 de energia'), $p['intent']);
+            $what = $p['description'] !== '' ? ' de "'.$p['description'].'"' : '';
+
+            return $this->ask($s, ['kind' => 'amount_missing', 'company_id' => $company->id],
+                '💰 Qual foi o valor'.$what.'? (ex.: 120 ou cento e vinte)'."\nOu responda NÃO para cancelar.", $p);
         }
 
         $tipo = $p['intent'] === 'receita' ? 'receita' : 'despesa';
@@ -237,7 +288,7 @@ class Assistant
             'op' => 'create', 'company_id' => $company->id, 'tipo' => $tipo,
             'desc' => $p['description'], 'valor_cents' => (int) $p['amount_cents'], 'data' => $date->toDateString(), 'pago' => (bool) $p['paid'],
             'repetir' => $p['installments'] ?: ($p['recurring'] ? 12 : 1), 'modo' => $p['installments'] ? 'parcelada' : 'fixa',
-            'cat' => $p['category'] ?? null, 'centro' => $p['cost_center_id'] ?? null,
+            'cat' => $p['category'] ?? null, 'centro' => $p['cost_center_id'] ?? null, 'forma' => $p['payment_method'] ?? null,
         ];
 
         if (! $confirmed) {
@@ -258,11 +309,15 @@ class Assistant
             if ($this->looksDuplicate($company, $action)) {
                 $doubts[] = 'repetido';
             }
+            if (! empty($p['no_bill'])) {
+                $doubts[] = 'sem_conta';
+            }
             if ($doubts) {
                 $why = match (true) {
                     in_array('repetido', $doubts, true) => "⚠️ Parece repetido: já existe um lançamento igual registrado há pouco.\n",
                     in_array('valor_alto', $doubts, true) => "⚠️ Valor alto — confira antes de lançar.\n",
                     in_array('data', $doubts, true) => "📅 Confira a data.\n",
+                    in_array('sem_conta', $doubts, true) => "Não encontrei conta em aberto com essa descrição — registro como despesa nova?\n",
                     default => '',
                 };
                 $tail = in_array('sem_descricao', $doubts, true) ? "\n\nResponda SIM para lançar assim, mande a descrição (ex.: energia) ou NÃO para cancelar." : "\n\nResponda SIM para lançar ou NÃO para cancelar.";
@@ -315,6 +370,7 @@ class Assistant
         $created = $this->finance->create($company, [
             'tipo' => $a['tipo'], 'desc' => $a['desc'], 'valor_cents' => $a['valor_cents'], 'data' => $a['data'], 'pago' => $a['pago'],
             'repetir' => $a['repetir'], 'modo' => $a['modo'], 'source' => $channel, 'cat' => $cat, 'centro' => $a['centro'] ?? null, 'regras' => $this->rules($s),
+            'forma' => $a['forma'] ?? null,
         ]);
         $ids = array_map(fn ($e) => $e->id, $created);
         $this->remember($s, ['op' => 'create', 'entry_ids' => $ids]);
@@ -335,6 +391,9 @@ class Assistant
         }
         if ($first->cost_center_id) {
             $lines[] = '🏷️ Centro de custo: '.$first->costCenter?->name;
+        }
+        if (! empty($a['forma'])) {
+            $lines[] = '💳 Pagamento: '.$a['forma'];
         }
         if (count($created) > 1) {
             $lines[] = '🔁 '.($a['modo'] === 'parcelada' ? 'Parcelada em '.count($created).'x' : 'Repetindo por '.count($created).' meses');
@@ -421,8 +480,31 @@ class Assistant
                 return $this->out('Número inválido. Responda com um dos números da lista ou NÃO para cancelar.', 'escolha', pending: true);
             }
             $pending->delete();
+            if (($data['parsed']['intent'] ?? null) === 'conversa') {
+                return $this->converse($s, $data['parsed'], (string) ($data['parsed']['raw'] ?? ''), CarbonImmutable::today(), $id);
+            }
 
             return $this->advise($s, $data['parsed'], CarbonImmutable::today(), $id);
+        }
+        if ($kind === 'amount_missing') {
+            $cents = $this->rules->amountOf($text);
+            if (! $cents) {
+                return in_array($p['intent'], ['sim', 'escolha'], true) || mb_strlen($text) < 25
+                    ? $this->out('Não entendi o valor. Mande só o valor (ex.: 120 ou cento e vinte) ou NÃO para cancelar.', 'pergunta', pending: true)
+                    : null;   // mensagem nova: segue como mensagem normal
+            }
+            $pending->delete();
+            $parsed = $data['parsed'];
+            $parsed['amount_cents'] = $cents;
+            $parsed['intent'] = in_array($parsed['intent'], ['receita', 'despesa'], true) ? $parsed['intent'] : 'despesa';
+            unset($parsed['amount_options']);
+
+            return $this->launch($s, $parsed, $data['company_id'] ?? null);
+        }
+        if ($kind === 'clarify' && ! in_array($p['intent'], ['sim', 'nao'], true)) {
+            $pending->delete();
+
+            return $this->dispatchClarified($s, $data['text'].'. '.$text);
         }
         if ($kind === 'cost_center' && $p['intent'] === 'escolha') {
             $id = $p['choice'] === 0 && ! empty($data['optional']) ? '' : ($data['options'][$p['choice'] - 1] ?? null);
@@ -723,6 +805,200 @@ class Assistant
         return $s['rules'] ?? ApprovalPolicy::forUser($s['user_id'] ?? null, $s['account_id']);
     }
 
+    // ------------------------------------------------------------------ inteligência no fluxo (1.1.10)
+
+    /** As regras não têm certeza (ou não entenderam): vale chamar a IA. Comandos simples nunca gastam IA. */
+    private function needsAi(array $p): bool
+    {
+        return ! in_array($p['intent'], self::FIXED, true) && ($p['intent'] === 'desconhecido' || ($p['confidence'] ?? 'alta') === 'baixa');
+    }
+
+    /** null = IA pode ser usada; senão o motivo (para o diagnóstico). */
+    private function aiBlockedReason(array $s): ?string
+    {
+        $account = Account::query()->with('subscription.plan')->find($s['account_id']);
+        if (! $account || ! $account->aiEnabled()) {
+            return 'plano_sem_ia';
+        }
+        if ($this->ai->available()) {
+            return null;
+        }
+
+        return config('wsf.ai.mode') === 'off' ? 'ia_desligada' : 'sem_fornecedor';
+    }
+
+    /**
+     * Junta a interpretação das regras com a da IA. O VALOR só é aceito se aparecer no texto (lido pelo sistema, em
+     * algarismos ou por extenso) — a IA nunca inventa valor. Regras e IA de acordo (mesmo tipo e valor) → lança direto
+     * (com DESFAZER); em desacordo → pede confirmação.
+     */
+    private function mergeAi(array $rules, array $ai, CarbonImmutable $today): array
+    {
+        if (in_array($ai['intent'], ['despesa', 'receita', 'pagar'], true)) {
+            $candidates = array_values(array_unique(array_filter(array_merge([$rules['amount_cents'] ?? null], $rules['amount_options'] ?? []))));
+            $amount = $ai['amount_cents'];
+            if ($amount !== null && ! in_array($amount, $candidates, true)) {
+                $amount = null;               // valor que não está na mensagem: descartado
+                $ai['ai_ambiguous'] = true;
+            }
+            if ($amount === null && count($candidates) === 1) {
+                $amount = $candidates[0];
+            }
+            $intent = $ai['intent'] === 'pagar' && ! empty($rules['new_expense']) ? 'despesa' : $ai['intent'];
+            $date = $ai['date'] && abs(CarbonImmutable::parse($ai['date'])->diffInDays($today)) <= 400 ? $ai['date'] : ($rules['date'] ?? null);
+            $agree = in_array($rules['intent'], ['despesa', 'receita'], true) && $rules['intent'] === ($intent === 'pagar' ? 'despesa' : $intent)
+                && $amount !== null && $rules['amount_cents'] === $amount && empty($ai['ai_ambiguous']) && count($candidates) <= 1;
+            $out = array_merge($rules, [
+                'intent' => $intent, 'amount_cents' => $amount, 'amount_options' => $amount === null && count($candidates) > 1 ? $candidates : null,
+                'date' => $date ?? $today->toDateString(), 'date_explicit' => (bool) ($ai['date'] ?? null) || ! empty($rules['date_explicit']),
+                'paid' => $intent === 'receita' ? true : ($ai['paid'] || ! empty($rules['paid']) || ! empty($rules['implicit'])),
+                'description' => $ai['description'] !== '' ? $ai['description'] : $rules['description'],
+                'category' => $ai['category'] ?? ($rules['category'] ?? null),
+                'company_hint' => $rules['company_hint'] ?? $ai['company_hint'],
+                'cost_center_hint' => $rules['cost_center_hint'] ?? $ai['cost_center_hint'],
+                'payment_method' => $rules['payment_method'] ?? $ai['payment_method'],
+                'installments' => $rules['installments'] ?? $ai['installments'], 'recurring' => ! empty($rules['recurring']) || $ai['recurring'],
+                'no_verb' => false, 'implicit' => false, 'ai' => ! $agree, 'ai_refined' => $agree, 'ai_ambiguous' => $ai['ai_ambiguous'], 'clarify' => $ai['clarify'] ?? null,
+            ]);
+            if ($out['amount_options'] === null) {
+                unset($out['amount_options']);
+            }
+
+            return $out;
+        }
+        $out = $rules;
+        $out['intent'] = $ai['intent'];
+        $out['category'] = $ai['category'] ?? ($rules['category'] ?? null);
+        $out['company_hint'] = $rules['company_hint'] ?? $ai['company_hint'];
+        $out['months'] = $ai['months'] ?? ($rules['months'] ?? 3);
+        if (! empty($ai['period_q'])) {
+            $out['period'] = $ai['period_q'];
+        }
+        $out['ai'] = true;
+        $out['ai_ambiguous'] = $ai['ai_ambiguous'];
+        $out['clarify'] = $ai['clarify'] ?? null;
+
+        return $out;
+    }
+
+    private function dispatchClarified(array $s, string $text): array
+    {
+        return $this->dispatch($s, $text);
+    }
+
+    /** "e no mês passado?" / "e de combustível?" / "e na filial?" → repete a última consulta com o que mudou (sem IA). */
+    private function followUp(array $s, array $p, string $text, CarbonImmutable $today): ?array
+    {
+        $n = MessageInterpreter::normalize($text);
+        if (! preg_match('/^(e|e quanto|e o|e a|e no|e na|e de|e do|e da|e em|e nos|e nas|mas e|e com)\b/u', $n) || str_word_count($n) > 9 || ! empty($p['amount_cents'])) {
+            return null;
+        }
+        $last = $this->context($s)['last'] ?? null;
+        if (! $last || ! in_array($last['intent'] ?? '', self::QUERY_INTENTS, true)) {
+            return null;
+        }
+        $rest = trim(preg_replace('/^(mas )?e( quanto)?\s*/u', '', $n) ?? $n);
+        $mod = $this->rules->interpret('quanto gastei '.$rest, $today);
+        $next = $last + ['raw' => $text];
+        $next['raw'] = $text;
+        $next['ai'] = false;
+        if (preg_match('/\b(hoje|ontem|semana|mes|ano|janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|dia)\b/u', $rest)) {
+            $next['period'] = in_array($last['intent'], ['consulta_pagar', 'consulta_receber'], true) ? $this->rules->interpret('contas a pagar '.$rest, $today)['period'] : $mod['period'];
+            if ($last['intent'] === 'saldo' && isset($mod['period']['month'])) {
+                $next['period'] = $mod['period'];
+            }
+        }
+        if (! empty($mod['category'])) {
+            $next['category'] = $mod['category'];
+            $next['term'] = null;
+        } elseif (! empty($mod['term']) && ! preg_match('/\b(hoje|ontem|semana|mes|ano|empresa|filial|loja)\b/u', $rest)) {
+            $next['term'] = $mod['term'];
+        }
+        if (! empty($mod['company_hint'])) {
+            $next['company_hint'] = $mod['company_hint'];
+        } else {
+            $companies = Company::query()->where('active', true)->get();
+            $hit = $companies->first(fn ($c) => $this->mentions($rest, $c->name) || ($c->alias && $this->mentions($rest, $c->alias)));
+            if ($hit) {
+                $next['company_hint'] = $hit->name;
+            }
+        }
+        if (preg_match('/\b(\d{1,2}|dois|tres|quatro|cinco|seis|doze)\s+mes/u', $rest)) {
+            $next['months'] = $this->rules->interpret('compare '.$rest, $today)['months'] ?? 3;
+        }
+
+        return $next;
+    }
+
+    /**
+     * Conversa e análise livres sobre as finanças ("como estão minhas finanças?", "vale a pena trocar de carro?"):
+     * a IA responde com base SÓ nos números calculados pelo sistema para a entidade; número fora dos dados → descarta.
+     */
+    private function converse(array $s, array $p, string $text, CarbonImmutable $today, ?string $companyId = null): array
+    {
+        $companies = Company::query()->where('active', true)->orderBy('name')->get();
+        $company = $companyId ? $companies->firstWhere('id', $companyId) : null;
+        $company ??= ! empty($p['company_hint']) ? $this->matchCompany($companies, $p['company_hint']) : null;
+        $company ??= ! empty($s['forced_company_id']) ? $companies->firstWhere('id', $s['forced_company_id']) : null;
+        $company ??= $companies->count() === 1 ? $companies->first() : null;
+        if (! $company) {
+            if ($companies->isEmpty()) {
+                return $this->out('Nenhuma entidade disponível para você.', 'bloqueado');
+            }
+
+            return $this->ask($s, ['kind' => 'entity', 'options' => $companies->pluck('id')->all()],
+                "Sobre qual entidade?\n".$companies->values()->map(fn ($c, $i) => ($i + 1).' - '.($c->isPerson() ? '👤 ' : '🏢 ').$c->label())->implode("\n")."\n\nResponda com o número.", ['raw' => $text] + $p);
+        }
+        if ($this->aiBlockedReason($s) !== null) {
+            return $this->out($this->advisor->savings($company, $today, $s['account_id'], false), 'economia');
+        }
+        $facts = $this->advisor->facts($company, $today);
+        $json = json_encode($facts, JSON_UNESCAPED_UNICODE);
+        $hist = collect($this->context($s)['turns'] ?? [])->take(-3)->map(fn ($t) => 'Cliente: '.mb_substr($t[0], 0, 200)."\nAssistente ".mb_substr($t[1], 0, 120))->implode("\n");
+        $system = 'Você é o assistente financeiro do WS Finanças em Dia, conversando pelo WhatsApp em português do Brasil. Responda à pergunta do cliente de forma objetiva '
+            .'(até 120 palavras, sem tabelas), usando SOMENTE os dados do JSON, que foram calculados pelo sistema. Não invente nem calcule valores novos, não prometa economia garantida '
+            .'e nunca diga que registrou, alterou ou apagou lançamentos. Se a pergunta pedir algo que não está nos dados, diga isso e sugira um comando, como "relatório mensal" ou "maiores gastos".';
+        $user = 'Entidade: '.($company->isPerson() ? 'pessoa física (Pessoal)' : 'empresa')."\nDados (JSON):\n".$json.($hist !== '' ? "\nConversa recente:\n".$hist : '')."\nPergunta: ".$text;
+        $r = $this->ai->compose($s['account_id'], $system, $user, 'conversa', 700);
+        $this->aiUsed = $this->aiUsed || $r !== null;
+        if (! $r || ! Advisor::numbersAllowed($r['text'], $json, $text)) {
+            if ($r) {
+                $this->aiReason = 'ia_resposta_descartada';
+            }
+
+            return $this->out($this->advisor->savings($company, $today, $s['account_id'], false), 'economia');
+        }
+
+        return $this->out('💬 '.trim(strip_tags($r['text']))."\n\n_(".$company->name.' · com base nos seus lançamentos)_', 'conversa', usedAi: true);
+    }
+
+    /** @return array{last?:array, turns?:list<array{0:string,1:string}>} */
+    private function context(array $s): array
+    {
+        return (array) Cache::get('wsf:ctx:'.$s['key'], []);
+    }
+
+    /** Contexto da conversa (30 min, por número/usuário): última consulta e as últimas trocas, para perguntas complementares. */
+    private function remember_context(array $s, string $text, array $out): void
+    {
+        $c = $this->context($s);
+        $turns = $c['turns'] ?? [];
+        $p = $this->lastParsed;
+        // minimização (LGPD): do lado do assistente fica só um resumo neutro (assunto, categoria, período) — nunca o texto da
+        // resposta, que tem descrições de lançamentos, valores e nomes das entidades
+        $summary = 'respondeu: '.$out['intent'];
+        if ($p && in_array($p['intent'], self::QUERY_INTENTS, true)) {
+            $summary .= ! empty($p['category']) ? ' · categoria '.$p['category'] : '';
+            $summary .= ! empty($p['period']['label']) ? ' · '.$p['period']['label'] : '';
+        }
+        $turns[] = [mb_substr($text, 0, 300), $summary];
+        $c['turns'] = array_slice($turns, -4);
+        if ($p && in_array($p['intent'], self::QUERY_INTENTS, true)) {
+            $c['last'] = array_intersect_key($p, array_flip(['intent', 'period', 'category', 'term', 'company_hint', 'months', 'report_kind', 'report_current', 'business']));
+        }
+        Cache::put('wsf:ctx:'.$s['key'], $c, now()->addMinutes(30));
+    }
+
     // ------------------------------------------------------------------ consultor financeiro (1.1.9)
 
     /** Economia, maiores gastos e comparação — sempre por entidade; números do sistema; IA só redige (plano com IA). */
@@ -904,7 +1180,7 @@ class Assistant
         return $partial->count() === 1 ? $partial->first() : null;
     }
 
-    private function findOpenBills(Company $company, string $desc): Collection
+    private function findOpenBills(Company $company, string $desc, bool $strict = false): Collection
     {
         $words = array_values(array_filter(explode(' ', trim(CategoryGuesser::norm($desc))), fn ($w) => strlen($w) > 2));
         if (! $words) {
@@ -913,7 +1189,7 @@ class Assistant
         $open = Entry::query()->where('company_id', $company->id)->where('type', 'despesa')->where('paid', false)
             ->where('competence', '<=', now()->addMonth()->format('Y-m'))->orderBy('due_date')->limit(300)->get();
         $all = $open->filter(fn ($e) => collect($words)->every(fn ($w) => str_contains(CategoryGuesser::norm($e->description), $w)));
-        $found = $all->isNotEmpty() ? $all : $open->filter(fn ($e) => collect($words)->contains(fn ($w) => str_contains(CategoryGuesser::norm($e->description), $w)));
+        $found = $all->isNotEmpty() || $strict ? $all : $open->filter(fn ($e) => collect($words)->contains(fn ($w) => str_contains(CategoryGuesser::norm($e->description), $w)));
 
         // a mesma conta repetida em vários meses: fica com a mais antiga em aberto
         return $found->groupBy(fn ($e) => $e->recurrence_group ?? $e->id)->map->first()->values()->take(9);
@@ -986,7 +1262,7 @@ class Assistant
 
     private function out(string $reply, string $intent, array $ids = [], bool $pending = false, bool $usedAi = false): array
     {
-        return ['reply' => $reply, 'intent' => $intent, 'entry_ids' => $ids, 'pending' => $pending, 'used_ai' => $usedAi];
+        return ['reply' => $reply, 'intent' => $intent, 'entry_ids' => $ids, 'pending' => $pending, 'used_ai' => $usedAi, 'ai_reason' => $this->aiReason];
     }
 
     private function shortHelp(): string

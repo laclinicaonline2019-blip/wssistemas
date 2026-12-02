@@ -82,3 +82,11 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 4. WhatsApp (cliente com IA): "Onde posso economizar?", "Quais são meus maiores gastos?", "Compare minhas despesas dos últimos três meses", "Como melhorar a saúde financeira da minha empresa?" — números do sistema + "🤖 Orientação". Cliente sem IA: mesmas respostas, sem a orientação.
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
+
+## Atualização 1.1.10 (IA no fluxo real) — homologação
+
+1. *Proprietário → Inteligência Artificial*: confira o aviso de clientes em plano **sem IA** (para eles a IA nunca é acionada). O cliente de teste precisa estar em plano **com IA**.
+2. **Simulador do assistente** (mesma tela): escolha o cliente e envie "Hoje abasteci meu carro e paguei cento e vinte reais no Pix. Registre esse gasto." → deve mostrar **IA: acionada (regras sem certeza → IA)**, a chamada à Groq com tokens e a resposta "Despesa registrada…". Nada é gravado.
+3. **WhatsApp real** (celular do cliente): mande a mesma mensagem → "✅ Despesa registrada" com Combustível, R$ 120,00 e "💳 Pagamento: Pix". Em *Inteligência Artificial → Consumo*, a chamada aparece para o cliente; em *Uso WhatsApp/IA*, o uso de IA do cliente sobe.
+4. Diagnóstico: *Sistema e backups → WhatsApp — diagnóstico* (ou `storage/logs/whatsapp-AAAA-MM-DD.log`) mostra, por mensagem, `webhook.ia {"usada":true|false,"motivo":"..."}` — `plano_sem_ia`, `sem_fornecedor`, `regras` (sem custo) ou `ia`.
+5. Teste também: "quanto gastei de combustível este mês?" e depois "e no mês passado?"; "Será que estou gastando demais?"; "fui ao dentista e paguei" (pede o valor) → "trezentos e cinquenta".

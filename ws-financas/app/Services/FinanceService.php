@@ -156,7 +156,8 @@ class FinanceService
                 // formato histórico (6 campos) — verificável por qualquer versão; o que é novo da 1.1.7 vai num evento à parte
                 $this->audit->log('lancamento.criar', $created[0], ['tipo' => $type, 'desc' => $desc, 'valor' => $amounts[0], 'repetir' => $repeat, 'modo' => $mode, 'origem' => $d['source'] ?? 'web'],
                     channel: $d['source'] ?? 'web');
-                $extra = array_filter(['centro' => $costCenter, 'pendente_aprovacao' => $pending ?: null, 'responsavel' => $responsible], fn ($v) => $v !== null);
+                $extra = array_filter(['centro' => $costCenter, 'pendente_aprovacao' => $pending ?: null, 'responsavel' => $responsible,
+                    'forma' => isset($d['forma']) ? mb_substr((string) $d['forma'], 0, 30) : null], fn ($v) => $v !== null);
                 if ($extra) {
                     $this->audit->log('lancamento.detalhes', $created[0], $extra, channel: $d['source'] ?? 'web');
                 }

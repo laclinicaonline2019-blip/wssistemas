@@ -38,11 +38,17 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.9 1.1.1    # → dist/ws-financas-1.1.9.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.10 1.1.1   # → dist/ws-financas-1.1.10.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## Novidades da 1.1.10 (IA no fluxo real do WhatsApp)
+- A IA passa a ser acionada sempre que as regras não têm certeza (antes, só quando não entendiam nada) — corrige "paguei cento e vinte no Pix, registre" tratado como pagamento de conta.
+- Valores por extenso, erros de digitação, abreviações, datas e formas de pagamento; despesa nova × pagamento de conta existente; valor perguntado quando falta; contexto ("e no mês passado?"); conversa e análises com os dados do cliente.
+- Simulador do assistente no painel do proprietário e motivo do uso/não uso da IA em cada mensagem.
+- Relatório: [docs/RELATORIO-1.1.10.md](docs/RELATORIO-1.1.10.md).
 
 ## Novidades da 1.1.9 (IA com vários fornecedores)
 - *Proprietário → Inteligência Artificial*: Groq, OpenAI, Google Gemini, Anthropic Claude e DeepSeek; chave criptografada, modelo, teste de conexão, principal e reserva, consumo, erros e custo estimado.

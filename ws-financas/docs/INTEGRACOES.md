@@ -88,6 +88,8 @@ Régua: teste grátis → cobrança no fim do teste → vencida = *em atraso* (a
 * Teto diário opcional (R$ estimados) e cotação do dólar para o custo estimado. Sem limite por cliente.
 * Dados enviados: texto da mensagem com CPF/CNPJ/e-mail/telefone mascarados; nas orientações, só totais por categoria/mês. Nada de conteúdo nos registros de uso.
 * Sem configuração no painel, continua valendo `ANTHROPIC_API_KEY` do `.env` (como na 1.1.8).
+* **Quando a IA é acionada (1.1.10):** comandos simples ("100 almoço", saldo, relatórios, aprovação) ficam com as regras, sem custo. Mensagens que as regras não entendem ou não têm certeza (valor por extenso, frase longa, "paguei" sem valor, pergunta fora dos padrões) vão para a IA — **se o plano do cliente tiver IA**. O valor sugerido pela IA só é aceito se estiver escrito na mensagem; regras e IA de acordo → lança direto (com DESFAZER); em desacordo → pede confirmação.
+* **Validar no fluxo real:** *Inteligência Artificial → Simulador do assistente* (não grava nada) e o WhatsApp do cliente; o teste de conexão sozinho não basta.
 
 ## IA (Claude) pelo .env — modo antigo (até a 1.1.8)
 

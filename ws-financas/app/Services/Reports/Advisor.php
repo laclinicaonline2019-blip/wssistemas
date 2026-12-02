@@ -7,7 +7,7 @@ use App\Core\Support\Months;
 use App\Models\Budget;
 use App\Models\Company;
 use App\Models\Entry;
-use App\Services\Ai\AiGateway;
+use App\Services\Assistant\AiInterpreter;
 use App\Services\CategoryGuesser;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -24,7 +24,7 @@ class Advisor
 {
     private const FLEXIBLE = ['Delivery e lanches', 'Refeições', 'Lazer', 'Assinaturas', 'Compras', 'Combustível', 'Marketing', 'Transporte', 'Alimentação'];
 
-    public function __construct(private readonly PeriodReport $reports, private readonly AiGateway $ai) {}
+    public function __construct(private readonly PeriodReport $reports, private readonly AiInterpreter $ai) {}
 
     /** Totais por mês (receitas, despesas e por categoria) dos últimos N meses COMPLETOS + o mês atual até hoje. */
     public function months(Company $company, int $n, CarbonImmutable $today): array
@@ -40,6 +40,33 @@ class Advisor
             $out[$ym] = ['mes' => $ym, 'rotulo' => Months::label($ym), 'parcial' => $i === 0, 'receitas' => (int) $m->where('type', 'receita')->sum('amount_cents'),
                 'despesas' => (int) $exp->sum('amount_cents'), 'categorias' => $exp->groupBy(fn ($e) => $e->category ?: 'Outros')->map(fn ($g) => (int) $g->sum('amount_cents'))->sortDesc()->all()];
         }
+
+        return $out;
+    }
+
+    /**
+     * Dados agregados da entidade para a conversa com a IA (1.1.10) — só totais calculados pelo sistema, em reais formatados:
+     * sem descrições de lançamentos, nomes, documentos ou telefones (minimização LGPD).
+     */
+    public function facts(Company $company, CarbonImmutable $today): array
+    {
+        $months = $this->months($company, 3, $today);
+        $cur = $today->format('Y-m');
+        $out = ['tipo_entidade' => $company->isPerson() ? 'pessoa física' : 'empresa', 'hoje' => $today->format('d/m/Y'), 'meses' => []];
+        foreach ($months as $m) {
+            $out['meses'][] = ['mes' => $m['rotulo'].($m['parcial'] ? ' (até hoje)' : ''), 'receitas' => Money::brl($m['receitas']), 'despesas' => Money::brl($m['despesas']),
+                'saldo' => Money::brl($m['receitas'] - $m['despesas']),
+                'categorias' => collect($m['categorias'])->take(8)->map(fn ($v, $c) => ['categoria' => $c, 'valor' => Money::brl($v)])->values()->all()];
+        }
+        $open = Entry::query()->where('company_id', $company->id)->where('type', 'despesa')->where('paid', false);
+        $out['contas_vencidas'] = Money::brl((int) (clone $open)->where('due_date', '<', $today->toDateString())->sum('amount_cents'));
+        $out['contas_a_vencer_no_mes'] = Money::brl((int) (clone $open)->whereBetween('due_date', [$today->toDateString(), $today->endOfMonth()->toDateString()])->sum('amount_cents'));
+        $out['metas'] = Budget::query()->where('company_id', $company->id)->get()->map(fn ($b) => ['periodo' => $b->period === 'mes' ? 'mensal' : 'semanal',
+            'categoria' => $b->category ?: 'total', 'meta' => Money::brl($b->amount_cents)])->all();
+        $prevMonth = $today->startOfMonth()->subMonthNoOverflow();
+        $rec = $this->reports->facts($company, 'mensal', $prevMonth, $prevMonth->endOfMonth()->startOfDay())['recorrentes'];
+        $out['gastos_recorrentes_por_mes'] = $rec ? Money::brl(array_sum(array_column($rec, 'valor'))) : Money::brl(0);
+        unset($cur);
 
         return $out;
     }
@@ -176,19 +203,28 @@ class Advisor
         $json = json_encode($facts, JSON_UNESCAPED_UNICODE);
         $system = 'Você é um consultor financeiro brasileiro. Escreva em português do Brasil, de forma objetiva e acolhedora, no máximo 90 palavras, '
             .'sem títulos e sem markdown. Use SOMENTE os números do resumo (não calcule nem invente valores, percentuais ou prazos) e não prometa economia garantida.';
-        $r = $this->ai->chat('orientar', $accountId, $system, 'Tema: '.$topic.".\nResumo calculado pelo sistema (JSON):\n".$json."\n\nDê de 2 a 3 recomendações práticas.", 700);
-        if (! $r || trim($r['text']) === '' || in_array($r['stop_reason'], ['refusal', 'max_tokens'], true)) {
+        $r = $this->ai->compose((string) $accountId, $system, 'Tema: '.$topic.".\nResumo calculado pelo sistema (JSON):\n".$json."\n\nDê de 2 a 3 recomendações práticas.", 'orientar', 700);
+        if (! $r || trim($r['text']) === '') {
             return '';
         }
-        $allowed = PeriodReport::numbers($json);
-        foreach (PeriodReport::numbers($r['text']) as $n) {
-            if (! in_array($n, $allowed, true) && ! in_array($n, ['1', '2', '3'], true)) {
-                return '';   // número que não veio do sistema: descarta
-            }
+        if (! self::numbersAllowed($r['text'], $json)) {
+            return '';   // número que não veio do sistema: descarta
         }
-        \App\Models\UsageCounter::bump((string) $accountId, ['ai_calls' => 1, 'ai_input_tokens' => $r['input_tokens'], 'ai_output_tokens' => $r['output_tokens']]);
 
         return "\n\n🤖 *Orientação*\n".trim(strip_tags($r['text']));
+    }
+
+    /** Todo número do texto da IA precisa existir nos dados do sistema (ou na pergunta do cliente); 1 a 12 são livres (meses, itens). */
+    public static function numbersAllowed(string $text, string ...$sources): bool
+    {
+        $allowed = PeriodReport::numbers(implode(' ', $sources));
+        foreach (PeriodReport::numbers($text) as $n) {
+            if (! in_array($n, $allowed, true) && ! (ctype_digit($n) && (int) $n >= 1 && (int) $n <= 12)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static function pct(float $v): string

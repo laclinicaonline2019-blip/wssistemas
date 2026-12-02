@@ -23,15 +23,21 @@ class MessageInterpreter
         'vendi', 'vendemos', 'cadastre', 'cadastrar', 'cadastra', 'lance', 'lancar', 'lanca', 'registre', 'registrar', 'registra', 'anote', 'anotar', 'anota', 'adicione', 'adicionar', 'inclua', 'incluir',
         'reais', 'real', 'r', 'de', 'do', 'da', 'dos', 'das', 'no', 'na', 'nos', 'nas', 'o', 'a', 'os', 'as', 'em', 'com', 'pra', 'para', 'por', 'pelo', 'pela', 'fixa', 'fixo', 'mensal', 'todo', 'mes',
         'conta', 'valor', 'hoje', 'ontem', 'amanha', 'foi', 'e', 'um', 'uma', 'uns', 'umas', 'que', 'vence', 'vencimento', 'dia', 'pagar', 'receber', 'favor', 'por favor', 'ai', 'aí', 'meu', 'minha',
-        'nova', 'novo', 'agora', 'ja', 'só', 'so', 'tambem', 'mais', 'referente', 'ref', 'vezes', 'x', 'parcelas', 'parcelado', 'parcelada', 'todos', 'meses', 'empresa', 'empresas', 'lancamento', 'despesa', 'receita', 'entrada'];
+        'nova', 'novo', 'agora', 'ja', 'só', 'so', 'tambem', 'mais', 'referente', 'ref', 'vezes', 'x', 'parcelas', 'parcelado', 'parcelada', 'todos', 'meses', 'empresa', 'empresas', 'lancamento', 'despesa', 'receita', 'entrada',
+        'registre', 'registrar', 'registra', 'registrei', 'esse', 'este', 'essa', 'esta', 'isso', 'gasto', 'gastos', 'via', 'pelo', 'pela', 'seu', 'sua', 'eu', 'nos', 'hj', 'agr', 'lanca', 'lance',
+        'anote', 'anota', 'pfv', 'pf', 'obrigado', 'obrigada', 'valeu', 'vlw', 'reais', 'real'];
 
     public function interpret(string $text, ?CarbonImmutable $today = null, bool $rollover = true): array
     {
         $today ??= CarbonImmutable::today();
-        $raw = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        $original = trim(preg_replace('/\s+/u', ' ', $text) ?? '');
+        // 1.1.10: erros de digitação, abreviações, forma de pagamento e valores por extenso — antes de tudo
+        $prep = PtText::prepare($original);
+        $raw = $prep['text'];
         $n = $this->norm($raw);
         $r = ['intent' => 'desconhecido', 'amount_cents' => null, 'date' => null, 'date_explicit' => false, 'paid' => false, 'recurring' => false,
-            'installments' => null, 'description' => '', 'company_hint' => null, 'period' => null, 'raw' => $raw];
+            'installments' => null, 'description' => '', 'company_hint' => null, 'period' => null, 'raw' => $raw, 'original' => $original,
+            'payment_method' => $prep['method'], 'amount_words' => $prep['words_amount'], 'confidence' => 'alta'];
 
         if ($n === '') {
             return $r;
@@ -85,7 +91,7 @@ class MessageInterpreter
             $advice = match (true) {
                 (bool) preg_match('/\b(compar\w*|evolucao|evoluiu|variacao)\b/u', $n) => 'comparar',
                 (bool) preg_match('/\b(maior(es)? (gasto|gastos|despesa|despesas|custo|custos)|onde (eu )?(mais )?gast\w* mais|onde (eu )?mais gast\w*|com o que (eu )?mais gast\w*|(gasto|gastos|despesa|despesas) mais alt\w*|top (gastos|despesas))\b/u', $n) => 'maiores_gastos',
-                (bool) preg_match('/\b(economiz\w*|poupar|reduzir|diminuir|cortar|enxugar|gastar menos|sobrar mais|saude financeira|melhorar (a |as |minha |minhas |meu |meus )*(financas|financeiro|situacao|vida financeira)|dicas?|conselhos?|orientac\w*|sugest\w*)\b/u', $n) => 'economia',
+                (bool) preg_match('/\b(economiz\w*|poupar|reduzir|diminuir|cortar|enxugar|gastar menos|sobrar mais|saude financeira|vida financeira|situacao financeira|como (estou|esta|ta|to|estamos|anda|andam) (de |com |nas |as )?(dinheiro|financas|contas)|melhorar (a |as |minha |minhas |meu |meus )*(financas|financeiro|situacao|vida financeira)|dicas?|conselhos?|orientac\w*|sugest\w*)\b/u', $n) => 'economia',
                 default => null,
             };
             if ($advice) {
@@ -125,6 +131,11 @@ class MessageInterpreter
                 (bool) preg_match('/\b(receber|recebo|entrar|entra|recebimentos)\b/u', $n) => 'consulta_receber',
                 default => 'consulta_pagar',
             };
+            // pergunta que não bateu com nenhum padrão (caiu no padrão "contas a pagar") ou longa: regras sem certeza
+            $specific = (bool) preg_match('/\b(para pagar|pra pagar|a pagar|vence|vencem|vencendo|vencid\w*|atrasad\w*|em aberto|tenho que pagar|contas)\b/u', $n);
+            if (($r['intent'] === 'consulta_pagar' && ! $specific) || str_word_count(Str::ascii($n)) > 12) {
+                $r['confidence'] = 'baixa';
+            }
             $r['period'] = in_array($r['intent'], ['consulta_pagar', 'consulta_receber'], true) ? $this->period($n, $today) : $this->pastPeriod($n, $today);
             if (in_array($r['intent'], ['consulta_gastos', 'consulta_recebido'], true)) {
                 [$r['category'], $r['term']] = $this->queryFilter($n, $r['intent'] === 'consulta_recebido' ? 'receita' : 'despesa');
@@ -188,6 +199,15 @@ class MessageInterpreter
         if (! $income && $paidVerb && $r['amount_cents'] === null && preg_match('/\b(paguei|pagamos|pago|paga|quitei|quitamos)\b/u', $n)) {
             $r['intent'] = 'pagar'; // "paguei a luz" → marca a conta em aberto ("gastei no mercado" sem valor → pede o valor)
         }
+        // gasto novo dito com todas as letras ("registre esse gasto", "abasteci", "comprei") nunca é "pagar conta existente"
+        $r['new_expense'] = (bool) preg_match('/\b(registr\w*|lanc\w*|anot\w*) (esse|este|essa|esta|o|a|um|uma)? ?(gasto|despesa|compra|valor)\b|\b(abasteci|abastecemos|comprei|compramos|gastei|gastamos)\b/u', $n);
+        if ($r['intent'] === 'pagar' && $r['new_expense']) {
+            $r['intent'] = 'despesa';   // sem valor: o assistente pergunta o valor
+        }
+        $words = str_word_count(Str::ascii($n));
+        if ($r['amount_words'] || $words > 9 || $r['intent'] === 'pagar' || $r['amount_cents'] === null || ! empty($r['amount_options'])) {
+            $r['confidence'] = 'baixa';
+        }
 
         if ($date === null) {
             $date = $today;
@@ -248,7 +268,10 @@ class MessageInterpreter
         $n = Str::lower(Str::ascii($work));
         foreach (['depois de amanha' => 2, 'amanha' => 1, 'hoje' => 0, 'ontem' => -1, 'anteontem' => -2] as $word => $add) {
             if (preg_match('/\b'.$word.'\b/u', $n)) {
-                return [$today->addDays($add), true, preg_replace('/\b'.$word.'\b/iu', ' ', Str::ascii($work)) ?? $work];
+                // remove só a palavra da data (sem tirar os acentos do resto da mensagem)
+                $pattern = '/(?<![\p{L}])'.str_replace('amanha', 'amanh[aã]', $word).'(?![\p{L}])/iu';
+
+                return [$today->addDays($add), true, preg_replace($pattern, ' ', $work) ?? $work];
             }
         }
         if (preg_match('/\b(?:vence|venc\.?|vencimento|vencendo|dia|todo dia|para o dia|pro dia)\s*(?:dia\s*)?(\d{1,2})\b/iu', $work, $m) && (int) $m[1] >= 1 && (int) $m[1] <= 31) {
@@ -336,6 +359,29 @@ class MessageInterpreter
         };
 
         return max(2, min(12, $k));
+    }
+
+    /** Valor de uma resposta curta ("120", "cento e vinte", "R$ 39,90") — para quando o assistente perguntou o valor. */
+    public function amountOf(string $text): ?int
+    {
+        $prep = PtText::prepare($text);
+        $v = $this->amount($prep['text']);
+        if ($v === null) {
+            // resposta só com o número ("120"): o leitor de valores pede contexto; aqui aceita o número sozinho
+            if (preg_match('/^\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:reais)?\s*$/iu', $prep['text'], $m)) {
+                return \App\Core\Support\Money::parse($m[1]);
+            }
+
+            return null;
+        }
+
+        return $v[0];
+    }
+
+    /** Texto da mensagem já normalizado (minúsculas, sem acento) — usado também pelo assistente. */
+    public static function normalize(string $text): string
+    {
+        return Str::lower(Str::ascii(trim(preg_replace('/\s+/u', ' ', $text) ?? '')));
     }
 
     private function companyHint(string $raw, string $n): ?string

@@ -23,6 +23,33 @@
   <div class="formacts"><button class="btn primary" type="submit">Salvar configuração</button></div>
 </form>
 
+<form class="card" method="post" action="{{ route('admin.ai.simulate') }}" id="simulador">@csrf
+  <h3 class="mt0">Simulador do assistente (fluxo real, sem gravar nada)</h3>
+  <p class="small muted mt0">Processa a mensagem exatamente como se viesse do WhatsApp do cliente escolhido (regras → IA → lançamento ou consulta) e desfaz tudo no final.
+    Mostra se a IA foi acionada e por quê. O consumo de IA do teste fica registrado como "simulador".</p>
+  <div class="form">
+    <div class="field"><label>Cliente</label><select name="account_id">@foreach ($eligibility as $e)<option value="{{ $e['id'] }}" @selected(old('account_id') === $e['id'])>{{ $e['nome'] }} — {{ $e['plano'] ?? 'sem plano' }} — {{ $e['ia'] ? 'com IA' : 'SEM IA' }}</option>@endforeach</select></div>
+    <div class="field full"><label>Mensagem</label><input name="texto" maxlength="500" value="{{ old('texto', 'Hoje abasteci meu carro e paguei cento e vinte reais no Pix. Registre esse gasto.') }}"></div>
+  </div>
+  <div class="formacts"><button class="btn primary" type="submit">Simular</button></div>
+  @if (session('sim'))
+    @php($sm = session('sim'))
+    <div class="card" style="margin-top:10px">
+      <p class="small mt0"><b>{{ $sm['cliente'] }}</b> · intenção <b>{{ $sm['intencao'] }}</b> · IA: <b class="{{ $sm['ia'] ? '' : 'bad' }}">{{ $sm['ia'] ? 'acionada' : 'não acionada' }}</b>
+        ({{ ['regras' => 'regras resolveram (sem custo)', 'ia' => 'regras sem certeza → IA', 'plano_sem_ia' => 'plano do cliente SEM IA', 'sem_fornecedor' => 'nenhum fornecedor disponível (desativado, sem chave ou pausado)',
+          'ia_desligada' => 'IA desligada', 'ia_indisponivel' => 'fornecedor falhou — respondido pelas regras', 'ia_nao_financeiro' => 'IA: mensagem fora de finanças', 'ia_resposta_descartada' => 'resposta da IA descartada (número fora dos dados)'][$sm['motivo']] ?? $sm['motivo'] }})
+        @if ($sm['lancamentos']) · criaria {{ $sm['lancamentos'] }} lançamento(s) (simulado, nada gravado)@endif</p>
+      <pre class="small" style="white-space:pre-wrap;font-family:inherit;margin:0">{{ $sm['resposta'] }}</pre>
+      @foreach ($sm['chamadas'] as $c)<p class="small muted mt0">Chamada: {{ \App\Services\Ai\AiCatalog::name($c['provider']) }} {{ $c['model'] }} · {{ $c['feature'] }} · {{ $c['status'] }}{{ $c['error_code'] ? ' ('.$c['error_code'].')' : '' }} · {{ $c['input_tokens'] }}+{{ $c['output_tokens'] }} tokens · {{ $c['ms'] }} ms{{ $c['fallback'] ? ' · reserva' : '' }}</p>@endforeach
+    </div>
+  @endif
+</form>
+
+@php($noAi = collect($eligibility)->where('ia', false)->count())
+@if ($noAi)
+  <div class="banner info"><span>{{ $noAi }} de {{ count($eligibility) }} cliente(s) ativo(s) estão em plano <b>sem IA</b>: para eles o WhatsApp responde só pelas regras (consumo de IA zero). Libere em Planos e preços (preço com IA) ou na assinatura do cliente.</span></div>
+@endif
+
 <h3>Fornecedores</h3>
 @foreach ($catalog as $code => $cat)
   @php($r = $rows[$code] ?? null)
@@ -63,7 +90,7 @@
 </tbody></table></div>
 <div class="grid2">
   <div class="card"><h3 class="mt0">Por funcionalidade</h3>
-    <table class="t small"><tbody>@forelse ($byFeature as $f)<tr><td>{{ ['interpretar' => 'Entender mensagens', 'categorizar' => 'Sugerir categoria', 'orientar' => 'Consultor (economia, comparação)', 'analise' => 'Análise do fechamento / relatórios', 'teste' => 'Teste de conexão'][$f->feature] ?? $f->feature }}</td><td class="n">{{ $f->calls }}</td><td class="n">{{ brl((int) round($f->cost / 1e6 * $rate * 100)) }}</td></tr>@empty<tr><td class="muted">—</td></tr>@endforelse</tbody></table></div>
+    <table class="t small"><tbody>@forelse ($byFeature as $f)<tr><td>{{ ['interpretar' => 'Entender mensagens', 'categorizar' => 'Sugerir categoria', 'orientar' => 'Consultor (economia, comparação)', 'analise' => 'Análise do fechamento / relatórios', 'teste' => 'Teste de conexão', 'conversa' => 'Conversa e análises', 'simulador' => 'Simulador do painel'][$f->feature] ?? $f->feature }}</td><td class="n">{{ $f->calls }}</td><td class="n">{{ brl((int) round($f->cost / 1e6 * $rate * 100)) }}</td></tr>@empty<tr><td class="muted">—</td></tr>@endforelse</tbody></table></div>
   <div class="card"><h3 class="mt0">Clientes que mais usam</h3>
     <table class="t small"><tbody>@forelse ($byAccount as $a)<tr><td>{{ $accounts[$a->account_id] ?? '—' }}</td><td class="n">{{ $a->calls }}</td><td class="n">{{ number_format($a->tokens, 0, ',', '.') }} tokens</td><td class="n">{{ brl((int) round($a->cost / 1e6 * $rate * 100)) }}</td></tr>@empty<tr><td class="muted">—</td></tr>@endforelse</tbody></table></div>
 </div>
