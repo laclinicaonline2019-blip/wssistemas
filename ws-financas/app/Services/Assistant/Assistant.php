@@ -53,11 +53,15 @@ class Assistant
 
     private ?array $lastParsed = null;
 
+    /** Entidade analisada nesta mensagem (1.1.11): fica no contexto para "me dê uma estimativa atual" não perguntar de novo. */
+    private ?string $lastCompany = null;
+
     public function handle(array $s, string $text): array
     {
         $this->aiReason = 'regras';
         $this->aiUsed = false;
         $this->lastParsed = null;
+        $this->lastCompany = null;
         $out = $this->ctx->runFor($s['account_id'], fn () => $this->dispatch($s, trim($text)), $s['company_ids'], $s['role'], $s['user_id']);
         $out['used_ai'] = $out['used_ai'] || $this->aiUsed;
         $out['ai_reason'] = $this->aiReason;
@@ -96,6 +100,7 @@ class Assistant
             $reason = $this->aiBlockedReason($s);
             if ($reason !== null) {
                 $this->aiReason = $reason;
+                $p = $this->rulesFallback($p, $text, $base);
             } else {
                 // minimização (LGPD): a pessoa física vai só como "Pessoal"; empresas (CNPJ) pelo nome, para identificar a citada
                 $visible = Company::query()->where('active', true)->get();
@@ -113,6 +118,9 @@ class Assistant
                 } else {
                     $this->aiReason = $aiParsed ? 'ia_nao_financeiro' : 'ia_indisponivel';
                     $this->aiUsed = (bool) $aiParsed;
+                    if (! $aiParsed) {
+                        $p = $this->rulesFallback($p, $text, $base);   // fornecedor fora do ar: as regras continuam atendendo
+                    }
                 }
             }
             // pergunta da IA para esclarecer (fora de lançamentos, que têm perguntas próprias de valor/empresa/centro)
@@ -480,6 +488,7 @@ class Assistant
                 return $this->out('Número inválido. Responda com um dos números da lista ou NÃO para cancelar.', 'escolha', pending: true);
             }
             $pending->delete();
+            $this->lastParsed = $data['parsed'];
             if (($data['parsed']['intent'] ?? null) === 'conversa') {
                 return $this->converse($s, $data['parsed'], (string) ($data['parsed']['raw'] ?? ''), CarbonImmutable::today(), $id);
             }
@@ -890,6 +899,9 @@ class Assistant
     private function followUp(array $s, array $p, string $text, CarbonImmutable $today): ?array
     {
         $n = MessageInterpreter::normalize($text);
+        if (($est = $this->estimateFollowUp($s, $p, $n, $text, $today)) !== null) {
+            return $est;
+        }
         if (! preg_match('/^(e|e quanto|e o|e a|e no|e na|e de|e do|e da|e em|e nos|e nas|mas e|e com)\b/u', $n) || str_word_count($n) > 9 || ! empty($p['amount_cents'])) {
             return null;
         }
@@ -930,6 +942,74 @@ class Assistant
         return $next;
     }
 
+    /** 1.1.11: entidade da conversa anterior (consultoria/conversa, últimos 30 min), só se este número ainda a vê. */
+    private function contextCompany(array $s, $companies): ?Company
+    {
+        $last = $this->context($s)['last'] ?? null;
+        if (! $last || empty($last['company_hint']) || ! in_array($last['intent'] ?? '', ['economia', 'maiores_gastos', 'comparar', 'conversa', 'relatorio'], true)) {
+            return null;
+        }
+
+        return $companies->firstWhere('name', $last['company_hint']);
+    }
+
+    /** 1.1.11: "onde posso economizar na Loja Centro?" — só entre as entidades que este número pode ver (apelido com 3+ letras). */
+    private function mentionedCompany($companies, string $text): ?Company
+    {
+        if ($text === '') {
+            return null;
+        }
+        $hits = $companies->filter(fn ($c) => $this->mentions($text, $c->name) || ($c->alias && mb_strlen($c->alias) >= 3 && $this->mentions($text, $c->alias)));
+
+        return $hits->count() === 1 ? $hits->first() : null;
+    }
+
+    /**
+     * 1.1.11 — "me dê uma estimativa atual", "e a projeção?", "quanto daria?", "atualiza pra mim": continua a conversa
+     * anterior (consulta, economia ou conversa) com a análise de economia da mesma entidade, calculada pelo sistema (sem IA).
+     */
+    private function estimateFollowUp(array $s, array $p, string $n, string $text, CarbonImmutable $today): ?array
+    {
+        $asks = (bool) preg_match('/\b(estimativa|estimar|estima|projecao|projeta|previsao|quanto (da|daria|dava|seria|sobraria|sobra|economizo|economizaria|consigo economizar))\b/u', $n)
+            || (preg_match('/\b(atual|atualizad\w*|atualiza|agora)\b/u', $n) && preg_match('/^(me |e )?(de|da|faz|faca|manda|mande|mostra|mostre|quero|uma|a|qual|como fica|atualiza)\b/u', $n));
+        if (! $asks || str_word_count($n) > 10 || ! empty($p['amount_cents']) || ! in_array($p['intent'], ['desconhecido', 'economia', 'consulta_pagar', 'consulta_gastos', 'resumo'], true)) {
+            return null;
+        }
+        $last = $this->context($s)['last'] ?? null;
+        if (! $last || ! in_array($last['intent'] ?? '', array_merge(self::QUERY_INTENTS, ['conversa']), true)) {
+            return null;
+        }
+        $period = null;
+        if ($this->rules->periodMentioned($n, $today)) {
+            $period = $this->rules->pastPeriod($n, $today);
+        } elseif (preg_match('/\b(atual|atualizad\w*|atualiza|agora)\b/u', $n)) {
+            $period = $this->rules->pastPeriod('este mes', $today);
+        } elseif (in_array($last['intent'], ['economia', 'consulta_gastos', 'maiores_gastos'], true) && ! empty($last['period']['from'])) {
+            $period = $last['period'];
+        }
+
+        return ['intent' => 'economia', 'period' => $period, 'company_hint' => $p['company_hint'] ?? ($last['company_hint'] ?? null), 'months' => 3,
+            'business' => false, 'raw' => $text, 'original' => $text, 'ai' => false, 'confidence' => 'alta', 'estimate' => true];
+    }
+
+    /**
+     * Sem IA (plano sem IA, desligada, sem fornecedor ou fora do ar): pergunta sobre gastos/economia que as regras não
+     * entenderam com certeza vira a análise de economia por regras, em vez de uma consulta genérica de contas a pagar.
+     */
+    private function rulesFallback(array $p, string $text, CarbonImmutable $today): array
+    {
+        if (! in_array($p['intent'], ['consulta_pagar', 'desconhecido'], true) || ($p['intent'] === 'consulta_pagar' && ($p['confidence'] ?? 'alta') !== 'baixa')) {
+            return $p;
+        }
+        $n = MessageInterpreter::normalize($text);
+        if (! preg_match('/\b(gastando|gasto demais|gastos? (demais|muito|alto)|economi\w*|estimativa|projecao|financas|vida financeira|orcamento|recomenda\w*)\b/u', $n)
+            || preg_match('/\b(a pagar|pra pagar|para pagar|vence\w*|vencid\w*|atrasad\w*)\b/u', $n)) {
+            return $p;
+        }
+
+        return array_merge($p, ['intent' => 'economia', 'period' => $this->rules->periodMentioned($n, $today) ? $this->rules->pastPeriod($n, $today) : null, 'months' => 3, 'business' => false, 'raw' => $text]);
+    }
+
     /**
      * Conversa e análise livres sobre as finanças ("como estão minhas finanças?", "vale a pena trocar de carro?"):
      * a IA responde com base SÓ nos números calculados pelo sistema para a entidade; número fora dos dados → descarta.
@@ -939,6 +1019,8 @@ class Assistant
         $companies = Company::query()->where('active', true)->orderBy('name')->get();
         $company = $companyId ? $companies->firstWhere('id', $companyId) : null;
         $company ??= ! empty($p['company_hint']) ? $this->matchCompany($companies, $p['company_hint']) : null;
+        $company ??= $this->mentionedCompany($companies, (string) ($p['original'] ?? $p['raw'] ?? ''));
+        $company ??= $this->contextCompany($s, $companies);
         $company ??= ! empty($s['forced_company_id']) ? $companies->firstWhere('id', $s['forced_company_id']) : null;
         $company ??= $companies->count() === 1 ? $companies->first() : null;
         if (! $company) {
@@ -949,15 +1031,20 @@ class Assistant
             return $this->ask($s, ['kind' => 'entity', 'options' => $companies->pluck('id')->all()],
                 "Sobre qual entidade?\n".$companies->values()->map(fn ($c, $i) => ($i + 1).' - '.($c->isPerson() ? '👤 ' : '🏢 ').$c->label())->implode("\n")."\n\nResponda com o número.", ['raw' => $text] + $p);
         }
+        $this->lastCompany = $company->name;
+        // período só quando o cliente citou um (o padrão das consultas não conta)
+        $period = ! empty($p['period']['from']) && ! empty($p['period']['to']) && $this->rules->periodMentioned(MessageInterpreter::normalize($text), $today) ? $p['period'] : null;
         if ($this->aiBlockedReason($s) !== null) {
-            return $this->out($this->advisor->savings($company, $today, $s['account_id'], false), 'economia');
+            return $this->out($this->advisor->savings($company, $today, $s['account_id'], false, $period), 'economia');
         }
-        $facts = $this->advisor->facts($company, $today);
+        $facts = $this->advisor->facts($company, $today, $period);
         $json = json_encode($facts, JSON_UNESCAPED_UNICODE);
         $hist = collect($this->context($s)['turns'] ?? [])->take(-3)->map(fn ($t) => 'Cliente: '.mb_substr($t[0], 0, 200)."\nAssistente ".mb_substr($t[1], 0, 120))->implode("\n");
         $system = 'Você é o assistente financeiro do WS Finanças em Dia, conversando pelo WhatsApp em português do Brasil. Responda à pergunta do cliente de forma objetiva '
             .'(até 120 palavras, sem tabelas), usando SOMENTE os dados do JSON, que foram calculados pelo sistema. Não invente nem calcule valores novos, não prometa economia garantida '
-            .'e nunca diga que registrou, alterou ou apagou lançamentos. Se a pergunta pedir algo que não está nos dados, diga isso e sugira um comando, como "relatório mensal" ou "maiores gastos".';
+            .'e nunca diga que registrou, alterou ou apagou lançamentos. Para economia, use as reduções e estimativas do campo "economia" (em reais e em percentual). '
+            .'Se a análise for preliminar ou a projeção/comparação estiver insuficiente, diga isso com clareza, sem deixar de orientar. '
+            .'Se a pergunta pedir algo que não está nos dados, diga isso e sugira um comando, como "relatório mensal" ou "maiores gastos".';
         $user = 'Entidade: '.($company->isPerson() ? 'pessoa física (Pessoal)' : 'empresa')."\nDados (JSON):\n".$json.($hist !== '' ? "\nConversa recente:\n".$hist : '')."\nPergunta: ".$text;
         $r = $this->ai->compose($s['account_id'], $system, $user, 'conversa', 700);
         $this->aiUsed = $this->aiUsed || $r !== null;
@@ -966,7 +1053,7 @@ class Assistant
                 $this->aiReason = 'ia_resposta_descartada';
             }
 
-            return $this->out($this->advisor->savings($company, $today, $s['account_id'], false), 'economia');
+            return $this->out($this->advisor->savings($company, $today, $s['account_id'], false, $period), 'economia');
         }
 
         return $this->out('💬 '.trim(strip_tags($r['text']))."\n\n_(".$company->name.' · com base nos seus lançamentos)_', 'conversa', usedAi: true);
@@ -993,8 +1080,11 @@ class Assistant
         }
         $turns[] = [mb_substr($text, 0, 300), $summary];
         $c['turns'] = array_slice($turns, -4);
-        if ($p && in_array($p['intent'], self::QUERY_INTENTS, true)) {
+        if ($p && in_array($p['intent'], array_merge(self::QUERY_INTENTS, ['conversa']), true)) {
             $c['last'] = array_intersect_key($p, array_flip(['intent', 'period', 'category', 'term', 'company_hint', 'months', 'report_kind', 'report_current', 'business']));
+            if ($this->lastCompany !== null) {
+                $c['last']['company_hint'] = $this->lastCompany;   // só entidades que este número pode ver (resolvidas no escopo dele)
+            }
         }
         Cache::put('wsf:ctx:'.$s['key'], $c, now()->addMinutes(30));
     }
@@ -1007,6 +1097,8 @@ class Assistant
         $companies = Company::query()->where('active', true)->orderBy('name')->get();
         $company = $companyId ? $companies->firstWhere('id', $companyId) : null;
         $company ??= ! empty($p['company_hint']) ? $this->matchCompany($companies, $p['company_hint']) : null;
+        $company ??= $this->mentionedCompany($companies, (string) ($p['original'] ?? $p['raw'] ?? ''));
+        $company ??= $this->contextCompany($s, $companies);
         $company ??= ! empty($s['forced_company_id']) ? $companies->firstWhere('id', $s['forced_company_id']) : null;
         $company ??= $companies->count() === 1 ? $companies->first() : null;
         if (! $company && ! empty($p['business']) && $companies->where('person_type', 'pj')->count() === 1) {
@@ -1021,10 +1113,11 @@ class Assistant
                 "De qual entidade?\n".$companies->values()->map(fn ($c, $i) => ($i + 1).' - '.($c->isPerson() ? '👤 ' : '🏢 ').$c->label())->implode("\n")."\n\nResponda com o número.", $p);
         }
         $useAi = $this->canUseAi($s);
+        $this->lastCompany = $company->name;
         $text = match ($p['intent']) {
             'comparar' => $this->advisor->compare($company, (int) ($p['months'] ?? 3), $today, $s['account_id'], $useAi),
             'maiores_gastos' => $this->advisor->biggest($company, $this->biggestPeriod($company, $p, $today), $s['account_id'], $useAi),
-            default => $this->advisor->savings($company, $today, $s['account_id'], $useAi),
+            default => $this->advisor->savings($company, $today, $s['account_id'], $useAi, ! empty($p['period']['from']) && ! empty($p['period']['to']) ? $p['period'] : null),
         };
 
         return $this->out($text, $p['intent'], usedAi: str_contains($text, '🤖'));
@@ -1131,6 +1224,11 @@ class Assistant
         $target ??= $companies->count() === 1 ? $companies->first() : null;
         $kind = $p['report_kind'] ?? 'semanal';
         [$from, $to] = ! empty($p['report_current']) ? PeriodReport::currentPeriod($kind, $today) : PeriodReport::lastPeriod($kind, $today);
+        if (! empty($p['report_month']) && empty($p['report_current'])) {
+            // 1.1.11: "relatório de novembro" → o mês citado
+            $from = CarbonImmutable::createFromFormat('!Y-m', $p['report_month']);
+            $to = $from->endOfMonth()->startOfDay();
+        }
 
         if (! $target) {
             $lines = $companies->map(function ($c) use ($kind, $from, $to) {
@@ -1142,8 +1240,18 @@ class Assistant
             return $this->out('📊 Resumo por entidade — '.PeriodReport::label($kind, $from, $to).":\n".$lines->implode("\n")
                 ."\n\nPara o relatório completo de uma delas mande, por exemplo: relatório ".($kind === 'mensal' ? 'mensal ' : '').'empresa '.($companies->first()->alias ?: $companies->first()->name), 'relatorio');
         }
+        $this->lastCompany = $target->name;
         $facts = $this->reports->facts($target, $kind, $from, $to);
         $hint = empty($p['report_current']) ? "\n\nPara o período em andamento, mande: relatório ".($kind === 'mensal' ? 'deste mês' : 'desta semana').'.' : '';
+        if (empty($p['report_current']) && empty($p['report_month']) && $facts['qtd'] === 0) {
+            // 1.1.11: período anterior sem lançamentos (cliente começando) → mostra o período em andamento
+            [$cFrom, $cTo] = PeriodReport::currentPeriod($kind, $today);
+            $current = $this->reports->facts($target, $kind, $cFrom, $cTo);
+            if ($current['qtd'] > 0) {
+                $facts = $current;
+                $hint = "\n\nℹ️ ".ucfirst(PeriodReport::label($kind, $from, $to)).' não tem lançamentos; este é o período em andamento (até hoje).';
+            }
+        }
 
         return $this->out($this->reports->render($facts, $this->reports->polish($s['account_id'], $facts, $this->reports->insights($facts))).$hint, 'relatorio');
     }

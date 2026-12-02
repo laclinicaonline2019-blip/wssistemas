@@ -38,11 +38,18 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.10 1.1.1   # → dist/ws-financas-1.1.10.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.11 1.1.1   # → dist/ws-financas-1.1.11.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## Novidades da 1.1.11 (economia desde a primeira despesa)
+- "Onde posso economizar?" responde desde a 1ª despesa: análise preliminar do mês, gastos por categoria, reduções sugeridas e economia estimada em R$ e %, projeção do mês (com 7+ dias de lançamentos) e aviso quando o histórico ainda é curto. Antes, sem um mês completo, respondia que não havia despesas suficientes.
+- Período pedido respeitado (hoje, semana, mês, mês pelo nome, "de 01/11 a 15/11", "últimos 15 dias", "desde 10/11"); perguntas com período personalizado não viram lançamento.
+- Continuidade: "me dê uma estimativa atual", "e nesta semana?" seguem a conversa anterior na mesma entidade; sem IA, perguntas como "estou gastando demais?" recebem a análise por regras.
+- Relatório mensal com todos os gastos agrupados por categoria (com quantidade) e os que se repetiram; "relatório do mês"/"de dezembro" = mês citado; para quem está começando, o período em andamento.
+- Relatório: [docs/RELATORIO-1.1.11.md](docs/RELATORIO-1.1.11.md).
 
 ## Novidades da 1.1.10 (IA no fluxo real do WhatsApp)
 - A IA passa a ser acionada sempre que as regras não têm certeza (antes, só quando não entendiam nada) — corrige "paguei cento e vinte no Pix, registre" tratado como pagamento de conta.

@@ -83,6 +83,15 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
 
+## Atualização 1.1.11 (economia desde a primeira despesa) — homologação
+
+1. Atualize pelo painel com `ws-financas-1.1.11.zip` (sem migração; nenhuma chave, configuração ou lançamento é alterado).
+2. Com o cliente de teste (10 despesas neste mês), mande pelo WhatsApp: **"Onde posso economizar?"** → "🔎 Análise preliminar", gastos por categoria, "✂️ … Reduzir 20% economizaria cerca de R$ …", "💰 Economia estimada", "📅 Projeção do mês" (ou o aviso de menos de 7 dias) e "ℹ️ Histórico curto". Com plano com IA, aparece também "🤖 Orientação".
+3. Em seguida: **"me dê uma estimativa atual"** (mesma entidade, sem perguntar de novo) e **"e nesta semana?"**.
+4. Períodos: "onde economizar hoje?", "como reduzir meus gastos desta semana?", "sugestões de economia de 01/12 a 05/12", "quanto gastei nos últimos 15 dias?" — nenhuma delas pode virar lançamento.
+5. **"relatório mensal"** → gastos agrupados por categoria e "Gastos que se repetiram no mês"; sem lançamentos no mês anterior, mostra o mês em andamento com o aviso.
+6. *Inteligência Artificial → Consumo*: as orientações aparecem como "Consultor" para o cliente.
+
 ## Atualização 1.1.10 (IA no fluxo real) — homologação
 
 1. *Proprietário → Inteligência Artificial*: confira o aviso de clientes em plano **sem IA** (para eles a IA nunca é acionada). O cliente de teste precisa estar em plano **com IA**.

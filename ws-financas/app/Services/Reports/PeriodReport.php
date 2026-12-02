@@ -75,6 +75,11 @@ class PeriodReport
             'pct' => $totalExp > 0 ? round($g->sum('amount_cents') * 100 / $totalExp, 1) : 0,
         ])->sortByDesc('total')->values()->all();
 
+        // 1.1.11: gastos agrupados pela descrição (no relatório mensal: "Almoço — 4× — R$ 400,00")
+        $groups = $exp->groupBy(fn ($e) => CategoryGuesser::norm((string) $e->description))
+            ->map(fn ($g) => ['descricao' => $g->first()->description, 'total' => (int) $g->sum('amount_cents'), 'qtd' => $g->count()])
+            ->sortByDesc('total')->values()->all();
+
         $centers = CostCenter::query()->where('company_id', $company->id)->pluck('name', 'id');
         $byCenter = $exp->whereNotNull('cost_center_id')->groupBy('cost_center_id')
             ->map(fn ($g, $id) => ['centro' => $centers[$id] ?? '—', 'total' => (int) $g->sum('amount_cents')])->sortByDesc('total')->values()->all();
@@ -88,6 +93,7 @@ class PeriodReport
             'anterior' => ['de' => $pFrom->toDateString(), 'ate' => $pTo->toDateString(), 'receitas' => $sum($prev, 'receita'), 'despesas' => $sum($prev, 'despesa')],
             'qtd' => $cur->count(),
             'categorias' => $byCat,
+            'grupos' => $groups,
             'centros' => $byCenter,
             'metas' => $this->goals($company, $kind === 'mensal' ? 'mes' : 'semana', $exp),
             'recorrentes' => $this->recurring($company, $to),
@@ -162,7 +168,22 @@ class PeriodReport
             '💰 Saldo: '.Money::brl($f['saldo']),
             '↔️ Período anterior: despesas '.Money::brl($prevExp).($prevExp > 0 ? ' ('.self::signedPct(($f['despesas'] - $prevExp) * 100 / $prevExp).')' : ''),
         ];
-        if ($f['categorias']) {
+        if ($f['categorias'] && $f['tipo'] === 'mensal') {
+            // 1.1.11: no mensal, TODOS os gastos agrupados por categoria (com a quantidade) e pelas descrições que se repetem
+            $lines[] = '';
+            $lines[] = '*Gastos por categoria*';
+            foreach ($f['categorias'] as $c) {
+                $lines[] = CategoryGuesser::emoji($c['categoria']).' '.$c['categoria'].': '.Money::brl($c['total']).' ('.self::pct($c['pct']).') · '.$c['qtd'].' lançamento'.($c['qtd'] > 1 ? 's' : '');
+            }
+            $grouped = array_values(array_filter($f['grupos'] ?? [], fn ($g) => $g['qtd'] > 1));
+            if ($grouped) {
+                $lines[] = '';
+                $lines[] = '*Gastos que se repetiram no mês*';
+                foreach (array_slice($grouped, 0, 8) as $g) {
+                    $lines[] = '• '.$g['descricao'].' — '.$g['qtd'].'× — '.Money::brl($g['total']);
+                }
+            }
+        } elseif ($f['categorias']) {
             $lines[] = '';
             $lines[] = '*Principais categorias*';
             foreach (array_slice($f['categorias'], 0, 5) as $c) {

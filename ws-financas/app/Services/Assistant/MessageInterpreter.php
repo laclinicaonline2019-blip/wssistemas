@@ -91,13 +91,15 @@ class MessageInterpreter
             $advice = match (true) {
                 (bool) preg_match('/\b(compar\w*|evolucao|evoluiu|variacao)\b/u', $n) => 'comparar',
                 (bool) preg_match('/\b(maior(es)? (gasto|gastos|despesa|despesas|custo|custos)|onde (eu )?(mais )?gast\w* mais|onde (eu )?mais gast\w*|com o que (eu )?mais gast\w*|(gasto|gastos|despesa|despesas) mais alt\w*|top (gastos|despesas))\b/u', $n) => 'maiores_gastos',
-                (bool) preg_match('/\b(economiz\w*|poupar|reduzir|diminuir|cortar|enxugar|gastar menos|sobrar mais|saude financeira|vida financeira|situacao financeira|como (estou|esta|ta|to|estamos|anda|andam) (de |com |nas |as )?(dinheiro|financas|contas)|melhorar (a |as |minha |minhas |meu |meus )*(financas|financeiro|situacao|vida financeira)|dicas?|conselhos?|orientac\w*|sugest\w*)\b/u', $n) => 'economia',
+                (bool) preg_match('/\b(economiz\w*|economia|poupar|reduzir|diminuir|cortar|enxugar|gastar menos|sobrar mais|saude financeira|vida financeira|situacao financeira|como (estou|esta|ta|to|estamos|anda|andam) (de |com |nas |as )?(dinheiro|financas|contas)|melhorar (a |as |minha |minhas |meu |meus )*(financas|financeiro|situacao|vida financeira)|dicas?|conselhos?|orientac\w*|sugest\w*|estimativa (de |da |das |dos )?(economia|gastos?|despesas?))\b/u', $n) => 'economia',
                 default => null,
             };
             if ($advice) {
                 $r['company_hint'] = $this->companyHint($raw, $n);
                 $r['months'] = $this->monthsAsked($n);
-                $r['period'] = $advice === 'maiores_gastos' ? $this->pastPeriod($n, $today) : null;
+                // 1.1.11: a economia respeita o período pedido (hoje, semana, mês, mês passado, "de 01/11 a 15/11"…);
+                // sem período, o consultor decide a base (histórico ou análise preliminar do mês)
+                $r['period'] = $advice === 'maiores_gastos' || ($advice === 'economia' && $this->periodMentioned($n, $today)) ? $this->pastPeriod($n, $today) : null;
                 $r['business'] = (bool) preg_match('/\b(empresa|negocio|cnpj|firma|loja)\b/u', $n);
 
                 return ['intent' => $advice] + $r;
@@ -108,7 +110,20 @@ class MessageInterpreter
         if (preg_match('/^(me (manda|envia|mostra|mostre) (o )?)?(relatorio|relatorios)\b(.*)$/u', $n, $m)) {
             $rest = $m[5];
             $r['report_kind'] = preg_match('/\b(mes|mensal)\b/u', $rest) ? 'mensal' : 'semanal';
-            $r['report_current'] = (bool) preg_match('/\b(deste|desse|este|esse|atual)\b/u', $rest);
+            $r['report_current'] = (bool) preg_match('/\b(deste|desse|este|esse|atual)\b/u', $rest)
+                || (bool) preg_match('/\b(do|no) mes\b(?!\s+(passado|anterior))/u', $rest);   // 1.1.11: "relatório do mês" = mês em andamento
+            // 1.1.11: "relatório de novembro" → mensal daquele mês (antes caía no semanal)
+            foreach (Months::NAMES as $i => $name) {
+                if (preg_match('/\b'.Str::ascii($name).'\b/u', $rest)) {
+                    $d = CarbonImmutable::create((int) $today->format('Y'), $i + 1, 1);
+                    $d = $d->gt($today) ? $d->subYear() : $d;
+                    $r['report_kind'] = 'mensal';
+                    $r['report_month'] = $d->format('Y-m');
+                    $r['report_current'] = $d->format('Y-m') === $today->format('Y-m');
+                    $rest = preg_replace('/\b'.Str::ascii($name).'\b/u', ' ', $rest) ?? $rest;
+                    break;
+                }
+            }
             $r['company_hint'] = $this->companyHint($raw, $n);
             $target = preg_replace('/\b(semanal|mensal|semana|mes|passad[ao]|anterior|deste|desse|desta|dessa|este|esse|esta|essa|atual|da|do|de|empresa|completo|detalhado)\b/u', ' ', $rest) ?? '';
             $r['report_target'] = trim(preg_replace('/\s+/', ' ', $target) ?? '') ?: null;
@@ -118,7 +133,13 @@ class MessageInterpreter
 
         // --- consultas (somente leitura; os números vêm sempre do banco)
         $isQuestion = str_contains($raw, '?') || preg_match('/^(quanto|quantos|quantas|quais|qual|o que|oque|tenho|mostra|mostre|mostrar|me mostra|me mostre|me manda|me envie|me diga|me fala|me passa|lista|liste|listar|ver|resumo|saldo|extrato|relatorio|como estou|como esta|como estamos|contas|minhas|meus|quero (ver|saber)|despesas|gastos|receitas|entradas|recebimentos|lancamentos)\b/u', $n);
-        if ($isQuestion && $this->amount($raw) === null) {
+        // 1.1.11: "de 01/11 a 15/11", "últimos 15 dias", "desde 10/11" são período — não valor
+        $range = $this->customPeriod($n, $today);
+        if ($range && ! $isQuestion && preg_match('/^(gastos?|despesas?|receitas?|entradas?|recebimentos?)\b/u', $n)) {
+            $isQuestion = true;
+        }
+        if ($isQuestion && $this->amount($range ? self::stripRange($raw) : $raw) === null) {
+            $n = $range ? trim(preg_replace('/\s+/', ' ', self::stripRange($n)) ?? $n) : $n;
             $r['company_hint'] = $this->companyHint($raw, $n);
             $r['intent'] = match (true) {
                 (bool) preg_match('/\b(por categoria|categorias|cada categoria|por tipo)\b/u', $n) => 'por_categoria',
@@ -136,7 +157,7 @@ class MessageInterpreter
             if (($r['intent'] === 'consulta_pagar' && ! $specific) || str_word_count(Str::ascii($n)) > 12) {
                 $r['confidence'] = 'baixa';
             }
-            $r['period'] = in_array($r['intent'], ['consulta_pagar', 'consulta_receber'], true) ? $this->period($n, $today) : $this->pastPeriod($n, $today);
+            $r['period'] = $range ?? (in_array($r['intent'], ['consulta_pagar', 'consulta_receber'], true) ? $this->period($n, $today) : $this->pastPeriod($n, $today));
             if (in_array($r['intent'], ['consulta_gastos', 'consulta_recebido'], true)) {
                 [$r['category'], $r['term']] = $this->queryFilter($n, $r['intent'] === 'consulta_recebido' ? 'receita' : 'despesa');
             }
@@ -286,6 +307,9 @@ class MessageInterpreter
     /** Período de consultas sobre o que já aconteceu (gastos, recebimentos, saldo). */
     public function pastPeriod(string $n, CarbonImmutable $today): array
     {
+        if ($range = $this->customPeriod($n, $today)) {
+            return $range;
+        }
         foreach (Months::NAMES as $i => $name) {
             if (preg_match('/\b(em|de|no mes de|do mes de|mes de)\s+'.Str::ascii($name).'\b/u', $n)) {
                 $d = CarbonImmutable::create((int) $today->format('Y'), $i + 1, 1);
@@ -344,6 +368,78 @@ class MessageInterpreter
             (bool) preg_match('/\b(proximo mes|mes que vem)\b/u', $n) => ['from' => $today->addMonthNoOverflow()->startOfMonth()->toDateString(), 'to' => $today->addMonthNoOverflow()->endOfMonth()->toDateString(), 'label' => 'no próximo mês'],
             default => ['from' => $today->startOfMonth()->toDateString(), 'to' => $today->endOfMonth()->toDateString(), 'label' => 'neste mês'],
         };
+    }
+
+    /** Padrões de período personalizado (servem para o texto normalizado e para o original, com acentos). */
+    private const RANGE_FULL = '/\b(?:(?:de|do dia|entre|entre o dia|entre os dias|dia|dos dias)\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\s+(?:a|[aá]t[eé]|e|ao)\s+(?:o dia\s+|dia\s+)?(?:(hoje)|(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?)\b/iu';
+
+    private const RANGE_SINCE = '/\b(?:desde|a partir de)\s+(?:o dia\s+|dia\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/iu';
+
+    private const RANGE_LAST = '/\b(?:(?:n|d)?(?:o|a)s\s+)?(?:[uú]ltim[oa]s|passad[oa]s)\s+(\d{1,3}|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove)\s+(dias|semanas)\b/iu';
+
+    /**
+     * 1.1.11 — período personalizado: "de 01/11 a 15/11", "entre 10/11 e 20/11", "de 05/11 até hoje", "desde 10/11",
+     * "últimos 15 dias", "últimas 2 semanas". Até 366 dias; datas sem ano no futuro são do ano anterior.
+     *
+     * @return array{from:string,to:string,label:string,custom:bool}|null
+     */
+    public function customPeriod(string $n, CarbonImmutable $today): ?array
+    {
+        $day = function (string $d, string $m, ?string $y) use ($today): ?CarbonImmutable {
+            $year = $y ? ((int) $y < 100 ? 2000 + (int) $y : (int) $y) : (int) $today->format('Y');
+            if (! checkdate((int) $m, (int) $d, $year)) {
+                return null;
+            }
+            $dt = CarbonImmutable::create($year, (int) $m, (int) $d);
+
+            return ! $y && $dt->gt($today) ? $dt->subYear() : $dt;
+        };
+        if (preg_match(self::RANGE_FULL, $n, $m)) {
+            $from = $day($m[1], $m[2], $m[3] ?? null);
+            $to = ! empty($m[4]) ? $today : $day($m[5] ?? '', $m[6] ?? '', $m[7] ?? null);
+            if ($from && $to && empty($m[3]) && empty($m[7]) && $to->lt($from) && $from->subYear()->lte($to)) {
+                $from = $from->subYear();   // "de 20/12 a 10/01" em janeiro
+            }
+            if ($from && $to) {
+                [$from, $to] = $from->gt($to) ? [$to, $from] : [$from, $to];
+                $from = $from->lt($to->subDays(365)) ? $to->subDays(365) : $from;
+
+                return ['from' => $from->toDateString(), 'to' => $to->toDateString(), 'custom' => true,
+                    'label' => 'de '.$from->format('d/m').' a '.(! empty($m[4]) ? 'hoje' : $to->format('d/m').($to->year !== $today->year || $from->year !== $to->year ? '/'.$to->format('Y') : ''))];
+            }
+        }
+        if (preg_match(self::RANGE_SINCE, $n, $m) && ($from = $day($m[1], $m[2], $m[3] ?? null))) {
+            $from = $from->lt($today->subDays(365)) ? $today->subDays(365) : $from;
+
+            return ['from' => $from->toDateString(), 'to' => $today->toDateString(), 'label' => 'desde '.$from->format('d/m'), 'custom' => true];
+        }
+        if (preg_match(self::RANGE_LAST, $n, $m)) {
+            $words = ['dois' => 2, 'duas' => 2, 'tres' => 3, 'três' => 3, 'quatro' => 4, 'cinco' => 5, 'seis' => 6, 'sete' => 7, 'oito' => 8, 'nove' => 9];
+            $k = ctype_digit($m[1]) ? (int) $m[1] : ($words[Str::lower($m[1])] ?? 0);
+            $days = min(366, max(1, Str::lower($m[2]) === 'semanas' ? $k * 7 : $k));
+            if ($k > 0) {
+                return ['from' => $today->subDays($days - 1)->toDateString(), 'to' => $today->toDateString(), 'label' => 'nos últimos '.$days.' dias', 'custom' => true];
+            }
+        }
+
+        return null;
+    }
+
+    /** Retira o período personalizado do texto (para "01/11" e "15 dias" não virarem valor). */
+    public static function stripRange(string $s): string
+    {
+        foreach ([self::RANGE_FULL, self::RANGE_SINCE, self::RANGE_LAST] as $re) {
+            $s = preg_replace($re, ' ', $s) ?? $s;
+        }
+
+        return $s;
+    }
+
+    /** A mensagem cita um período (hoje, semana, mês, mês pelo nome, ano ou período personalizado)? */
+    public function periodMentioned(string $n, CarbonImmutable $today): bool
+    {
+        return $this->customPeriod($n, $today) !== null
+            || (bool) preg_match('/\b(hoje|ontem|anteontem|semana|mes|ano|'.implode('|', array_map(fn ($m) => Str::ascii($m), Months::NAMES)).')\b/u', $n);
     }
 
     /** "últimos três meses", "6 meses", "trimestre", "semestre" → quantidade de meses (2 a 12; padrão 3). */
