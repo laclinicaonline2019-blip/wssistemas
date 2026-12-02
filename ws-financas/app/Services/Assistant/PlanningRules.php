@@ -35,10 +35,14 @@ final class PlanningRules
         $fix = '(corrige|corrija|corrigir|corrigi|corrijam|conserte|conserta|consertar|arruma|arrume|arrumar|ajusta|ajuste|ajustar|altera|altere|alterar|muda|mude|mudar|troca|troque|trocar|edita|edite|editar|atualiza|atualize|atualizar)';
         $launchVerb = (bool) preg_match('/\b(paguei|pagamos|gastei|gastamos|comprei|compramos|recebi|recebemos|abasteci|botei|coloquei)\b/u', $n);
         if (preg_match('/\b(nao foi pag[oa]|ainda nao (foi )?pag[oa]|nao (esta|ta|to) pag[oa]|nao paguei (ainda )?(a|o)?|marca\w* como (nao paga|em aberto|aberta)|desmarca\w* (o )?pagamento|reabr\w*)\b/u', $n)
-            && ! preg_match('/\?$/', trim($raw))) {
+            && ! preg_match('/\?$/', trim($raw))
+            // 1.1.13: "não paguei a energia de 250" (com valor) é uma conta nova em aberto, não correção de uma existente
+            && ! ($amount && preg_match('/\b(ainda )?nao paguei\b/u', $n))) {
             return ['intent' => 'corrigir', 'field' => 'pago', 'value' => false, 'term' => $this->term($n, 'pago'), 'target_date' => $this->dateHint($n, $today), 'amount_cents' => null];
         }
-        if (preg_match('/^(por favor )?'.$fix.' (o|a|os|as|esse|essa|este|esta|isso|meu|minha|ultimo|ultima|valor|categoria|forma|data|descricao|lancamento|gasto|despesa|receita|para|pra)\b|\b(errei|me enganei|o certo (e|era|foi)|o correto (e|era|foi)|valor (correto|certo)|foi na verdade)\b|\b'.$fix.' (o |a )?(valor|categoria|forma|data|descricao|ultimo|ultima|lancamento|gasto|despesa|receita|esse|essa|este|esta)\b|^na verdade\b|\b'.$fix.' (pra|para) (r\$ ?)?\d/u', $n)) {
+        if (preg_match('/^(por favor )?'.$fix.' (o|a|os|as|esse|essa|este|esta|isso|meu|minha|ultimo|ultima|valor|categoria|forma|data|descricao|lancamento|gasto|despesa|receita|para|pra)\b|\b(errei|me enganei|o certo (e|era|foi)|o correto (e|era|foi)|valor (correto|certo)|foi na verdade)\b|\b'.$fix.' (o |a )?(valor|categoria|forma|data|descricao|ultimo|ultima|lancamento|gasto|despesa|receita|esse|essa|este|esta)\b|^na verdade\b|\b'.$fix.' (pra|para) (r\$ ?)?\d/u', $n)
+            // 1.1.13: "muda meu limite de lazer para 600" altera o LIMITE (orçamento), não um lançamento
+            && ! preg_match('/\b(limite|orcamento|teto)\b/u', $n)) {
             $field = match (true) {
                 (bool) preg_match('/\b(forma de pagamento|pagamento para|pagamento pra|(para|pra|no|em) (pix|cartao|dinheiro|boleto|debito|credito|transferencia))\b/u', $n) && ! $amount => 'forma',
                 (bool) preg_match('/\bcategoria\b/u', $n) => 'categoria',

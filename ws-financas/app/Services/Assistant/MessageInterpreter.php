@@ -19,13 +19,16 @@ use Illuminate\Support\Str;
  */
 class MessageInterpreter
 {
-    private const STOP = ['paguei', 'pago', 'paga', 'pagamos', 'quitei', 'recebi', 'recebemos', 'recebido', 'recebida', 'entrou', 'ganhei', 'gastei', 'gastamos', 'comprei', 'compramos',
+    private const STOP = ['paguei', 'pago', 'paga', 'pagamos', 'quitei', 'acabei', 'acabamos', 'recebi', 'recebemos', 'recebido', 'recebida', 'entrou', 'ganhei', 'gastei', 'gastamos', 'comprei', 'compramos',
         'vendi', 'vendemos', 'cadastre', 'cadastrar', 'cadastra', 'lance', 'lancar', 'lanca', 'registre', 'registrar', 'registra', 'anote', 'anotar', 'anota', 'adicione', 'adicionar', 'inclua', 'incluir',
         'reais', 'real', 'r', 'de', 'do', 'da', 'dos', 'das', 'no', 'na', 'nos', 'nas', 'o', 'a', 'os', 'as', 'em', 'com', 'pra', 'para', 'por', 'pelo', 'pela', 'fixa', 'fixo', 'mensal', 'todo', 'mes',
         'conta', 'valor', 'hoje', 'ontem', 'amanha', 'foi', 'e', 'um', 'uma', 'uns', 'umas', 'que', 'vence', 'vencimento', 'dia', 'pagar', 'receber', 'favor', 'por favor', 'ai', 'aí', 'meu', 'minha',
         'nova', 'novo', 'agora', 'ja', 'só', 'so', 'tambem', 'mais', 'referente', 'ref', 'vezes', 'x', 'parcelas', 'parcelado', 'parcelada', 'todos', 'meses', 'empresa', 'empresas', 'lancamento', 'despesa', 'receita', 'entrada',
         'registre', 'registrar', 'registra', 'registrei', 'esse', 'este', 'essa', 'esta', 'isso', 'gasto', 'gastos', 'via', 'pelo', 'pela', 'seu', 'sua', 'eu', 'nos', 'hj', 'agr', 'lanca', 'lance',
-        'anote', 'anota', 'pfv', 'pf', 'obrigado', 'obrigada', 'valeu', 'vlw', 'reais', 'real'];
+        'anote', 'anota', 'pfv', 'pf', 'obrigado', 'obrigada', 'valeu', 'vlw', 'reais', 'real',
+        // 1.1.13: palavras de situação da conta não entram na descrição
+        'venceu', 'vencida', 'vencido', 'vencendo', 'ainda', 'nao', 'tenho', 'tinha', 'vou', 'vamos', 'preciso', 'devo', 'devendo', 'estou', 'to', 'tou', 'ficou',
+        'aberto', 'aberta', 'pro', 'atrasada', 'atrasado', 'atraso', 'pendente', 'paguei,', 'quitada', 'quitado', 'sem', 'que'];
 
     public function interpret(string $text, ?CarbonImmutable $today = null, bool $rollover = true): array
     {
@@ -155,7 +158,7 @@ class MessageInterpreter
             $r['company_hint'] = $this->companyHint($raw, $n);
             $r['intent'] = match (true) {
                 (bool) preg_match('/\b(por categoria|categorias|cada categoria|por tipo)\b/u', $n) => 'por_categoria',
-                (bool) preg_match('/\b(saldo|sobrou|sobra|quanto (me )?resta|quanto (eu )?tenho (em caixa|na conta|disponivel|sobrando))\b/u', $n) => 'saldo',
+                (bool) preg_match('/\b(saldo|sobrou|sobra|quanto (me )?resta|quanto (eu )?tenho (em caixa|na conta|disponivel|sobrando))\b|\bquanto (eu )?(ainda )?tenho( (agora|hoje|ai|ainda|no momento|de dinheiro))?$/u', $n) => 'saldo',
                 (bool) preg_match('/\b(resumo|como estou|como esta|como estamos|fechamento|extrato|balanco)\b/u', $n) => 'resumo',
                 (bool) preg_match('/\b(a receber|para receber|pra receber|vou receber|tenho (para|pra) receber|falta receber)\b/u', $n) => 'consulta_receber',
                 (bool) preg_match('/\b(recebi|recebemos|recebido|recebidos|recebida|recebidas|entrou|entraram|entradas?|receitas?|ganhei|ganhamos|faturei|faturamos|faturamento|vendi|vendemos|vendas)\b/u', $n) => 'consulta_recebido',
@@ -218,18 +221,21 @@ class MessageInterpreter
         }
 
         $income = (bool) preg_match('/\b(recebi|recebemos|recebido|recebida|recebimento|entrou|entraram|ganhei|vendi|vendemos|faturei|salario caiu|pix recebido|receita|entrada)\b/u', $n);
-        $paidVerb = (bool) preg_match('/\b(paguei|pagamos|pago|paga|quitei|quitamos|gastei|gastamos|comprei|compramos|debitou|debitado)\b/u', $n);
+        $paidVerb = (bool) preg_match('/\b(paguei|pagamos|pago|paga|quitei|quitamos|acabei de pagar|acabamos de pagar|gastei|gastamos|comprei|compramos|debitou|debitado)\b/u', $n);
         $toPay = (bool) preg_match('/\b(para pagar|pra pagar|a pagar|vence|vencimento|boleto|cadastr\w*|agend\w*|lanc\w*|registr\w*|anot\w*|conta de|conta da|conta do)\b/u', $n);
+        // 1.1.13: "pagar"/"paguei" sozinhos não quitam nada — a frase inteira decide (negação, intenção futura, situação)
+        $unpaid = self::unpaidMarks($n);
+        $r['unpaid'] = ! $income && $unpaid;
 
         $r['intent'] = $income ? 'receita' : 'despesa';
-        $r['paid'] = ! $income && $paidVerb && ! preg_match('/\b(para pagar|pra pagar|a pagar|vence)\b/u', $n);
+        $r['paid'] = ! $income && $paidVerb && ! $unpaid && ! preg_match('/\b(vence)\b/u', $n);
         // sem verbo nenhum ("100 de combustível"): gasto já feito, salvo marcas de conta futura (vence, dia N, fixa, parcelas)
-        $r['no_verb'] = ! $income && ! $paidVerb && ! $toPay;
+        $r['no_verb'] = ! $income && ! $paidVerb && ! $toPay && ! $unpaid;
         $r['implicit'] = $r['no_verb'] && ! $r['recurring'] && ! $r['installments'] && ($date === null || ($explicit && $date->lte($today)));
-        if (! $income && ! $paidVerb && ! $toPay && $r['amount_cents'] === null) {
+        if (! $income && ! $paidVerb && ! $toPay && ! $unpaid && $r['amount_cents'] === null) {
             return ['intent' => 'desconhecido'] + $r;
         }
-        if (! $income && $paidVerb && $r['amount_cents'] === null && preg_match('/\b(paguei|pagamos|pago|paga|quitei|quitamos)\b/u', $n)) {
+        if (! $income && $paidVerb && ! $unpaid && $r['amount_cents'] === null && preg_match('/\b(paguei|pagamos|pago|paga|quitei|quitamos)\b/u', $n)) {
             $r['intent'] = 'pagar'; // "paguei a luz" → marca a conta em aberto ("gastei no mercado" sem valor → pede o valor)
         }
         // gasto novo dito com todas as letras ("registre esse gasto", "abasteci", "comprei") nunca é "pagar conta existente"
@@ -246,7 +252,7 @@ class MessageInterpreter
             $date = $today;
         } elseif (! $explicit) {
             // "dia 20" para conta a pagar: se o dia já passou neste mês, entende próximo mês
-            if ($rollover && ! $income && ! $r['paid'] && $date->lt($today)) {
+            if ($rollover && ! $income && ! $r['paid'] && $date->lt($today) && ! preg_match('/\b(venceu|vencid\w*|atrasad\w*|em atraso)\b/u', $n)) {
                 $date = $date->addMonthNoOverflow();
             }
         }
@@ -288,8 +294,47 @@ class MessageInterpreter
     }
 
     /** @return array{0:?CarbonImmutable,1:bool,2:string} data, se é explícita (dd/mm) e texto sem a data */
+    /**
+     * 1.1.13 — a conta ainda NÃO foi paga? Negação do pagamento ("ainda não paguei", "não foi paga"), intenção futura
+     * ("tenho que pagar", "vou pagar", "para pagar dia 15") ou situação em aberto ("estou devendo", "ficou em aberto",
+     * "conta a pagar", "pendente"). "paguei a conta atrasada" continua sendo pagamento (verbo afirmativo + adjetivo).
+     */
+    public static function unpaidMarks(string $n): bool
+    {
+        if (preg_match('/\b(nao|nem|ainda nao|sem)\s+(\w+\s+){0,2}(paguei|pagamos|pago|paga|pagou|pagas|pagos|quitei|quitamos|quitad\w*|pagar)\b/u', $n)) {
+            return true;
+        }
+        if (preg_match('/\b(a pagar|para pagar|pra pagar|tenho que pagar|tem que pagar|tenho (pra|para|de) pagar|vou pagar|vamos pagar|irei pagar|preciso pagar|precisamos pagar|devo pagar|'
+            .'estou devendo|to devendo|tou devendo|tamo devendo|estamos devendo|ficou em aberto|ficou aberta|nao quitad\w*|a vencer|vai vencer|vence (amanha|hoje|dia|em|no|na))\b/u', $n)) {
+            return true;
+        }
+        // "conta atrasada" / "venceu" sem verbo afirmativo de pagamento
+        // ("acabei de pagar aquela conta que tava em aberto" é pagamento)
+        return (bool) preg_match('/\b(atrasad\w*|em atraso|venceu|vencid\w*|em aberto|pendente)\b/u', $n)
+            && ! preg_match('/\b(paguei|pagamos|quitei|quitamos|acabei de pagar|ja paguei)\b/u', $n);
+    }
+
     private function date(string $work, CarbonImmutable $today): array
     {
+        // 1.1.13: "dia 15 de outubro", "15 de outubro de 2026", "vence 10 de janeiro" — data completa (vencimento)
+        $months = implode('|', array_map(fn ($m) => Str::ascii($m), Months::NAMES));
+        if (preg_match('/\b(?:dia\s+)?(\d{1,2})\s+de\s+('.$months.'|'.implode('|', Months::NAMES).')(?:\s+de\s+(\d{4}))?\b/iu', $work, $m)) {
+            $mon = array_search(Str::lower(Str::ascii($m[2])), array_map(fn ($x) => Str::ascii($x), Months::NAMES), true);
+            $y = isset($m[3]) && $m[3] !== '' ? (int) $m[3] : (int) $today->format('Y');
+            if ($mon !== false && checkdate($mon + 1, (int) $m[1], $y)) {
+                $d = CarbonImmutable::create($y, $mon + 1, (int) $m[1]);
+                if (! isset($m[3]) || $m[3] === '') {
+                    // sem ano: no máximo ~6 meses para a frente; além disso é do ano passado ("venceu 15 de dezembro" em janeiro)
+                    if ($d->gt($today->addMonthsNoOverflow(6))) {
+                        $d = $d->subYear();
+                    } elseif ($d->lt($today->subMonthsNoOverflow(6))) {
+                        $d = $d->addYear();
+                    }
+                }
+
+                return [$d, true, str_replace($m[0], ' ', $work)];
+            }
+        }
         if (preg_match('/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/u', $work, $m)) {
             $y = isset($m[3]) ? ((int) $m[3] < 100 ? 2000 + (int) $m[3] : (int) $m[3]) : (int) $today->format('Y');
             if (checkdate((int) $m[2], (int) $m[1], $y)) {
@@ -522,6 +567,13 @@ class MessageInterpreter
             }
             $keep[] = $clean;
         }
+        // palavras repetidas ("energia de outubro … 15 de outubro") aparecem uma vez só
+        $seen = [];
+        $keep = array_values(array_filter($keep, function ($w) use (&$seen) {
+            $k = Str::lower(Str::ascii($w));
+
+            return isset($seen[$k]) ? false : ($seen[$k] = true);
+        }));
         $d = trim(implode(' ', $keep));
 
         return $d === '' ? '' : Str::ucfirst(Str::limit($d, 120, ''));

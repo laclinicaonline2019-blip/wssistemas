@@ -437,6 +437,10 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
         };
         $lines = [$title, '📝 '.$first->description, CategoryGuesser::emoji($first->category).' Categoria: '.$first->category, '💰 Valor: '.Money::brl($first->amount_cents),
             ($a['tipo'] === 'despesa' && ! $first->paid ? '📅 Vencimento: ' : '📅 Data: ').$first->due_date->format('d/m/Y')];
+        if ($a['tipo'] === 'despesa' && ! $first->paid && ! $pending && $first->due_date->lt(CarbonImmutable::today())) {
+            // 1.1.13: conta já vencida e ainda não paga — fica em aberto (e aparece nas dívidas) até ser paga
+            $lines[] = '⏰ Situação: vencida há '.$first->due_date->diffInDays(CarbonImmutable::today()).' dia(s) — continua em aberto até você informar o pagamento.';
+        }
         if ($multi) {
             $lines[] = '🏢 Empresa: '.$company->name;
         }
@@ -760,9 +764,11 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
         $desp = (int) $q()->where('type', 'despesa')->where('competence', $m)->sum('amount_cents');
         $atr = (int) $q()->where('type', 'despesa')->where('paid', false)->where('competence', '<', $m)->sum('amount_cents');
 
-        $out = '💰 Saldo de '.Months::label($m).$scope.":\nEntradas recebidas: ".Money::brl($recebido)."\nDespesas pagas: ".Money::brl($pago)
+        // 1.1.13: separa claramente o REALIZADO (dinheiro que já entrou/saiu) do PREVISTO (contas do mês pela competência,
+        // pagas ou a pagar pelo vencimento, mais as atrasadas de meses anteriores). Os números são os mesmos de antes.
+        $out = '💰 Saldo de '.Months::label($m).$scope.":\n✅ *Realizado* (já entrou e já saiu)\nEntradas recebidas: ".Money::brl($recebido)."\nDespesas pagas: ".Money::brl($pago)
             ."\n*Saldo: ".Money::brl($recebido - $pago).'*'
-            ."\n\n📊 Previsão do mês (igual ao painel):\nEntradas: ".Money::brl($ent).' · Contas: '.Money::brl($desp).($atr ? ' · Atrasadas: '.Money::brl($atr) : '')
+            ."\n\n📊 *Previsto* para o mês (igual ao painel — inclui contas a pagar do mês e atrasadas):\nEntradas: ".Money::brl($ent).' · Contas: '.Money::brl($desp).($atr ? ' · Atrasadas de meses anteriores: '.Money::brl($atr) : '')
             ."\nSobra prevista: ".Money::brl($ent - $desp - $atr);
         $banks = BankAccount::query()->whereIn('company_id', $ids)->where('active', true)->get();
         if ($banks->isNotEmpty()) {
@@ -896,14 +902,15 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
             if ($amount === null && count($candidates) === 1) {
                 $amount = $candidates[0];
             }
-            $intent = $ai['intent'] === 'pagar' && ! empty($rules['new_expense']) ? 'despesa' : $ai['intent'];
+            // 1.1.13: frase de conta em aberto ("ainda não paguei", "a pagar", "vence dia 15") nunca vira pagamento/quitação pela IA
+            $intent = $ai['intent'] === 'pagar' && (! empty($rules['new_expense']) || ! empty($rules['unpaid'])) ? 'despesa' : $ai['intent'];
             $date = $ai['date'] && abs(CarbonImmutable::parse($ai['date'])->diffInDays($today)) <= 400 ? $ai['date'] : ($rules['date'] ?? null);
             $agree = in_array($rules['intent'], ['despesa', 'receita'], true) && $rules['intent'] === ($intent === 'pagar' ? 'despesa' : $intent)
                 && $amount !== null && $rules['amount_cents'] === $amount && empty($ai['ai_ambiguous']) && count($candidates) <= 1;
             $out = array_merge($rules, [
                 'intent' => $intent, 'amount_cents' => $amount, 'amount_options' => $amount === null && count($candidates) > 1 ? $candidates : null,
                 'date' => $date ?? $today->toDateString(), 'date_explicit' => (bool) ($ai['date'] ?? null) || ! empty($rules['date_explicit']),
-                'paid' => $intent === 'receita' ? true : ($ai['paid'] || ! empty($rules['paid']) || ! empty($rules['implicit'])),
+                'paid' => $intent === 'receita' ? true : (empty($rules['unpaid']) && ($ai['paid'] || ! empty($rules['paid']) || ! empty($rules['implicit']))),
                 'description' => $ai['description'] !== '' ? $ai['description'] : $rules['description'],
                 'category' => $ai['category'] ?? ($rules['category'] ?? null),
                 'company_hint' => $rules['company_hint'] ?? $ai['company_hint'],
@@ -965,6 +972,10 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
             return $est;
         }
         if (! preg_match('/^(e|e quanto|e o|e a|e no|e na|e de|e do|e da|e em|e nos|e nas|mas e|e com)\b/u', $n) || str_word_count($n) > 9 || ! empty($p['amount_cents'])) {
+            return null;
+        }
+        // 1.1.13: "E qto sobrou agora?" tem intenção própria e clara (saldo) — o contexto anterior não se sobrepõe a ela
+        if (($p['confidence'] ?? '') === 'alta' && in_array($p['intent'], array_merge(self::QUERY_INTENTS, self::PLANNING_INTENTS), true)) {
             return null;
         }
         $last = $this->context($s)['last'] ?? null;
@@ -1395,6 +1406,14 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
 
     private function looksDuplicate(Company $company, array $a): bool
     {
+        // 1.1.13: a mesma CONTA A PAGAR (mesmo valor e mesmo vencimento, ainda em aberto) com outro nome —
+        // "energia de outubro" × "energia elétrica de outubro" — pede confirmação em vez de lançar duas vezes
+        if ($a['tipo'] === 'despesa' && ! $a['pago'] && (int) ($a['repetir'] ?? 1) <= 1
+            && Entry::withPending()->where('company_id', $company->id)->where('type', 'despesa')->where('paid', false)
+                ->where('amount_cents', $a['valor_cents'])->whereDate('due_date', $a['data'])->exists()) {
+            return true;
+        }
+
         return Entry::withPending()->where('company_id', $company->id)->where('type', $a['tipo'])->where('amount_cents', $a['valor_cents'])
             ->where('created_at', '>=', now()->subDay())->get()
             ->contains(fn ($e) => CategoryGuesser::norm($e->description) === CategoryGuesser::norm($a['desc'])

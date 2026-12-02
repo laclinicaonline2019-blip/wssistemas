@@ -155,6 +155,42 @@ class Planner
         return true;
     }
 
+    /**
+     * 1.1.13 — ao criar/alterar um limite, confere na hora os gastos que já existem no mês: se o limite já está
+     * comprometido (nível de aviso atingido) ou ultrapassado, devolve o aviso. Os níveis atingidos ficam registrados
+     * com a mesma chave dos avisos dos lançamentos (orc:{limite}:{mês}:{nível}), então os próximos lançamentos não
+     * repetem o mesmo nível — e continuam avisando os níveis seguintes.
+     */
+    public function immediateAlert(Company $company, Budget $budget, CarbonImmutable $today, string $channel = 'resposta'): ?string
+    {
+        $prefs = CompanySetting::planningFor($company->id);
+        if (! $prefs['budget_alerts'] || ! ($budget->alerts_enabled ?? true) || $budget->amount_cents <= 0 || $budget->period === 'semana') {
+            return null;
+        }
+        $m = $today->format('Y-m');
+        $row = collect($this->budgets($company, $today))->firstWhere('id', $budget->id);
+        if (! $row) {
+            return null;   // limite de outro mês
+        }
+        $reached = array_values(array_filter($row['levels'], fn ($l) => $row['pct'] >= $l));
+        $over = $row['spent'] > $row['limit'];
+        if (! $reached && ! $over) {
+            return null;
+        }
+        foreach ([...$reached, ...($over ? ['acima'] : [])] as $level) {
+            $this->once($company, 'orcamento', 'orc:'.$budget->id.':'.$m.':'.$level, $channel, 'mensal'.($budget->category === '' ? '' : ' de '.$budget->category).' '.$level.' (ao definir)');
+        }
+        $what = $budget->category === '' ? 'Orçamento geral' : 'Limite de '.$budget->category;
+        $pct = rtrim(rtrim(number_format($row['pct'], 1, ',', ''), '0'), ',').'%';   // 87,5% — sem arredondar para 88%
+        $base = Money::brl($row['spent']).' de '.Money::brl($row['limit']).' ('.$pct.') em '.Months::label($m);
+
+        return match (true) {
+            $over => '🚨 Atenção: '.$what.' já ultrapassado — '.$base.', passou '.Money::brl($row['spent'] - $row['limit']).'. Novos gastos continuam sendo registrados normalmente.',
+            $row['pct'] >= 100 => '🚨 Atenção: '.$what.' já atingido — '.$base.'.',
+            default => '⚠️ Atenção: '.$what.' já está em '.$pct.' — '.$base.'. Disponível: '.Money::brl(max(0, $row['available'])).'.',
+        };
+    }
+
     public static function pct(float $v): string
     {
         return str_replace('.', ',', (string) round($v, $v < 10 && $v != (int) $v ? 1 : 0)).'%';

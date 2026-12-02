@@ -53,7 +53,7 @@ class AiInterpreter
                 'clarify' => ['type' => ['string', 'null'], 'description' => 'Se ambiguous, UMA pergunta curta ao cliente para esclarecer; senão null'],
                 'amount' => ['type' => ['number', 'null'], 'description' => 'Valor em reais exatamente como dito pelo cliente (por extenso ou algarismos), ex.: 120 ou 39.9; null se não houver'],
                 'date' => ['type' => ['string', 'null'], 'description' => 'AAAA-MM-DD (data do gasto/recebimento ou vencimento)'],
-                'paid' => ['type' => 'boolean', 'description' => 'true se o gasto já foi pago'],
+                'paid' => ['type' => 'boolean', 'description' => 'true SOMENTE se a frase afirma que já foi pago. false para conta a pagar, "ainda não paguei", "tenho que pagar", "vou pagar", "vence dia X", "venceu", "estou devendo", "em aberto", "atrasada"'],
                 'description' => ['type' => 'string', 'description' => 'Descrição curta do lançamento (2 a 5 palavras), sem valor, data ou forma de pagamento'],
                 'company' => ['type' => ['string', 'null'], 'description' => 'Nome exato de uma das empresas listadas, ou null'],
                 'cost_center' => ['type' => ['string', 'null'], 'description' => 'Centro de custo citado pelo cliente, ou null'],

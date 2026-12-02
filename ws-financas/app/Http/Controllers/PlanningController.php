@@ -71,8 +71,10 @@ class PlanningController extends Controller
         $b->alert_levels = $levels ? implode(',', $levels) : null;
         $b->save();
         $this->logBudgets($company);
+        // 1.1.13: o limite já nasce comprometido? avisa na hora (e o mesmo nível não é repetido nos lançamentos)
+        $alert = $this->planner->immediateAlert($company, $b, CarbonImmutable::today(), 'painel');
 
-        return back()->with('ok', 'Limite salvo.');
+        return back()->with('ok', 'Limite salvo.'.($alert ? ' '.$alert : ''));
     }
 
     public function budgetRemove(Budget $budget): RedirectResponse

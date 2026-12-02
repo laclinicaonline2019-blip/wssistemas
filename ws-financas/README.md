@@ -38,11 +38,18 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.12 1.1.1   # → dist/ws-financas-1.1.12.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.13 1.1.1   # → dist/ws-financas-1.1.13.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## 1.1.13 (corretiva — preparação para a publicação comercial)
+Somente correções; nenhuma funcionalidade nova, nenhuma migração, planos/preços/credenciais intocados.
+- **Contas a pagar**: "ainda não paguei", "tenho que pagar", "vence amanhã", "conta a pagar", "estou devendo"… ficam **em aberto** (antes podiam virar despesa paga). A IA não consegue marcar como paga o que o cliente disse não ter pago. Datas por extenso ("venceu dia 15 de outubro") viram o vencimento. A mesma conta mandada de novo pede confirmação.
+- **Continuidade**: "E qto sobrou agora?" responde o saldo; uma pergunta nova e clara não é atropelada pelo contexto. Saldo mostra **realizado** e **previsto** separados.
+- **Alerta imediato** ao criar/alterar um limite já comprometido (WhatsApp e painel), sem repetir o aviso nos lançamentos.
+- Relatório, testes, atualização/reversão e roteiro: [docs/RELATORIO-1.1.13.md](docs/RELATORIO-1.1.13.md) · checklist comercial: [docs/CHECKLIST-PUBLICACAO-COMERCIAL.md](docs/CHECKLIST-PUBLICACAO-COMERCIAL.md).
 
 ## Novidades da 1.1.12 (consultor financeiro pelo WhatsApp — tudo opcional)
 - Defeitos da homologação corrigidos:

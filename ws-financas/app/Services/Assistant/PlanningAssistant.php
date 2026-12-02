@@ -798,8 +798,10 @@ trait PlanningAssistant
                 $b->save();
                 $audit->log('meta.salvar', $company, ['metas' => Budget::query()->where('company_id', $company->id)->get(['period', 'category', 'amount_cents'])->toArray()], channel: $channel);
                 $show = $this->planner()->budgetsText($company, CarbonImmutable::today(), $a['category'] === '' ? null : $a['category']);
+                // 1.1.13: gastos que já existem no mês contam na hora — aviso explícito se o limite já está comprometido
+                $alert = $this->planner()->immediateAlert($company, $b, CarbonImmutable::today());
 
-                return $this->out('✅ Limite salvo.'.($show ? "\n\n".$show : ''), 'orcamento_definir');
+                return $this->out('✅ Limite salvo.'.($alert ? "\n\n".$alert : '').($show ? "\n\n".$show : ''), 'orcamento_definir');
             case 'budget_remove':
                 $company = Company::query()->findOrFail($a['company_id']);
                 if ($a['month']) {
