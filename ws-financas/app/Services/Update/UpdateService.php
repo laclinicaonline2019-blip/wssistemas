@@ -452,7 +452,7 @@ class UpdateService
                 }
                 // 1.1.7 → anterior: as colunas novas das tabelas antigas precisam sair (os backups da versão anterior são
                 // conferidos com o esquema dela); a migração da 1.1.7 guarda os valores antes e os devolve ao reaplicar
-                if (version_compare((string) $s['from'], '1.1.7', '<')) {
+                if (version_compare((string) $s['from'], '1.1.12', '<')) {
                     $this->rollbackMigrations($s);
                 }
             } else {
@@ -522,7 +522,8 @@ class UpdateService
 
     /** Dados do cliente criados a partir da 1.1.7: mantidos numa reversão concluída (a versão anterior só os ignora). */
     private const KEEP_ON_REVERT = ['cost_centers', 'company_categories', 'budgets', 'report_preferences', 'report_runs', 'plan_change_requests', 'import_batches',
-        'ai_providers', 'ai_usage_logs', 'plan_ai_prices', 'subscription_ai'];
+        'ai_providers', 'ai_usage_logs', 'plan_ai_prices', 'subscription_ai',
+        'entry_payments', 'financial_goals', 'goal_contributions', 'notification_logs', 'preservado_1_1_7', 'preservado_1_1_12'];
 
     private function dropNewTables(array $s, bool $includeProtected = false): void
     {

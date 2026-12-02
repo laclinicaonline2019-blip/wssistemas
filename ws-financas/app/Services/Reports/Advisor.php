@@ -227,6 +227,9 @@ class Advisor
             },
             'periodo' => $a['label'], 'despesas' => Money::brl($a['total']), 'receitas' => Money::brl($a['income']), 'saldo' => Money::brl($a['income'] - $a['total']),
             'quantidade_de_despesas' => $a['count'],
+            // 1.1.12: contagens separadas e explícitas — a IA confundia "10 lançamentos" com "10 categorias"
+            'quantidade_de_lancamentos_de_despesa' => $a['count'],
+            'quantidade_de_categorias' => count($a['cats']),
             'categorias' => collect($a['cats'])->take(8)->map(fn ($v, $c) => ['categoria' => $c, 'valor' => Money::brl($v), 'participacao' => self::pct($v * 100 / $total)])->values()->all(),
             'reducoes_sugeridas' => array_map(fn ($c) => ['categoria' => $c['categoria'], 'reducao' => $c['taxa'].'%', 'economia' => Money::brl($c['economia']),
                 'percentual_das_despesas' => self::pct($c['economia'] * 100 / $total)], $a['cuts']),
@@ -350,7 +353,24 @@ class Advisor
     /** Todo número do texto da IA precisa existir nos dados do sistema (ou na pergunta do cliente); 1 a 12 são livres (meses, itens). */
     public static function numbersAllowed(string $text, string ...$sources): bool
     {
-        $allowed = PeriodReport::numbers(implode(' ', $sources));
+        // 1.1.12: "N categorias" / "N lançamentos" precisam bater com as contagens do resumo (não basta o número existir)
+        $src = implode(' ', $sources);
+        foreach (['categorias?' => ['quantidade_de_categorias'], '(?:lan[cç]amentos?|despesas?|gastos?)' => ['quantidade_de_lancamentos_de_despesa', 'quantidade_de_despesas', 'lancamentos']] as $word => $keys) {
+            if (preg_match_all('/\b(\d{1,4})\s+'.$word.'\b/iu', $text, $mm)) {
+                $known = [];
+                foreach ($keys as $k) {
+                    if (preg_match_all('/"'.$k.'":\s*"?(\d+)/u', $src, $km)) {
+                        array_push($known, ...$km[1]);
+                    }
+                }
+                foreach ($mm[1] as $v) {
+                    if ($known && ! in_array($v, $known, true)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        $allowed = PeriodReport::numbers($src);
         foreach (PeriodReport::numbers($text) as $n) {
             if (! in_array($n, $allowed, true) && ! (ctype_digit($n) && (int) $n >= 1 && (int) $n <= 12)) {
                 return false;

@@ -83,6 +83,25 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
 
+## Atualização 1.1.12 (consultor financeiro pelo WhatsApp) — homologação
+
+1. Atualize pelo painel com `ws-financas-1.1.12.zip`.
+   - A migração é aditiva. Nenhuma chave, configuração ou lançamento é alterado.
+   - O backup é feito antes da troca.
+2. Siga o roteiro com o WhatsApp real da seção 9 de [RELATORIO-1.1.12.md](RELATORIO-1.1.12.md):
+   - defeitos da homologação;
+   - listas completas;
+   - linguagem informal;
+   - corrigir e apagar;
+   - orçamento por categoria e geral;
+   - dívidas de meses anteriores e pagamento parcial;
+   - metas;
+   - alertas;
+   - permissões.
+3. No painel, abra **Planejamento**: limites, dívidas por mês, a pagar e a receber, metas, preferências e histórico de notificações.
+4. Alertas fora da janela de 24 h exigem o modelo aprovado `WHATSAPP_ALERTA_TEMPLATE` ([CONFIGURACOES-1.1.12.md](CONFIGURACOES-1.1.12.md)). Sem ele, ficam como "ignorado" no histórico.
+5. Se precisar voltar: **Atualizações → Reverter** (código, dados mantidos). Para reaplicar, basta atualizar de novo com o mesmo ZIP; os valores da 1.1.12 são devolvidos.
+
 ## Atualização 1.1.11 (economia desde a primeira despesa) — homologação
 
 1. Atualize pelo painel com `ws-financas-1.1.11.zip` (sem migração; nenhuma chave, configuração ou lançamento é alterado).

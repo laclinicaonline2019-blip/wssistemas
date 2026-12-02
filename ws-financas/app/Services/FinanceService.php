@@ -15,6 +15,7 @@ use App\Models\CompanySetting;
 use App\Models\CostCenter;
 use App\Models\Debt;
 use App\Models\Entry;
+use App\Models\EntryPayment;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -150,6 +151,7 @@ class FinanceService
                     'installment_no' => $group ? $i + 1 : null, 'installments_total' => $group ? $repeat : null,
                     'source' => $d['source'] ?? 'web', 'is_sample' => (bool) ($d['exemplo'] ?? false), 'external_ref' => $d['external_ref'] ?? null,
                     'created_by' => $this->ctx->userId(), 'cost_center_id' => $costCenter, 'approval_status' => $pending ? Entry::PENDING : null, 'responsible' => $responsible,
+                    'payment_method' => isset($d['forma']) && $d['forma'] !== '' ? mb_substr((string) $d['forma'], 0, 30) : null,
                 ]);
             }
             if (empty($d['exemplo'])) {
@@ -169,7 +171,10 @@ class FinanceService
 
     public function update(Entry $e, array $d): Entry
     {
-        $before = $e->only(['description', 'amount_cents', 'due_date', 'category', 'paid', 'cost_center_id']);
+        $before = $e->only(array_merge(['description', 'amount_cents', 'due_date', 'category', 'paid', 'cost_center_id'], array_key_exists('forma', $d) ? ['payment_method'] : []));
+        if (array_key_exists('forma', $d)) {
+            $e->payment_method = $d['forma'] !== null && $d['forma'] !== '' ? mb_substr((string) $d['forma'], 0, 30) : null;
+        }
         if (isset($d['desc'])) {
             $e->description = trim(Str::limit(strip_tags($d['desc']), 190, '')) ?: $e->description;
         }
@@ -191,7 +196,7 @@ class FinanceService
             $e->category = $this->category($e->type, $d['cat'], $e->description, $e->company);
         }
         if (array_key_exists('centro', $d)) {
-            $e->cost_center_id = $this->costCenterId($e->company, $d['centro'], ApprovalPolicy::forUser($this->ctx->userId()));
+            $e->cost_center_id = $this->costCenterId($e->company, $d['centro'], $d['regras'] ?? ApprovalPolicy::forUser($this->ctx->userId()));
         }
         if (array_key_exists('conta', $d)) {
             $e->bank_account_id = $this->bankAccountId($e->company, $d['conta']);
@@ -201,7 +206,8 @@ class FinanceService
             $e->paid_at = $e->paid ? ($e->paid_at ?? today()) : null;
         }
         $e->save();
-        $this->audit->log('lancamento.editar', $e, ['antes' => $before, 'depois' => $e->only(array_keys($before))], channel: $d['source'] ?? 'web');
+        // chaves já na ordem em que o MySQL (JSON nativo) as devolve: a verificação v1 reproduz o HMAC lendo como está
+        $this->audit->log('lancamento.editar', $e, ['antes' => self::jsonOrder($before), 'depois' => self::jsonOrder($e->only(array_keys($before)))], channel: $d['source'] ?? 'web');
 
         return $e;
     }
@@ -220,6 +226,67 @@ class FinanceService
         $this->audit->log($paid ? 'lancamento.pagar' : 'lancamento.reabrir', $e, ['valor' => $e->amount_cents], channel: $channel);
 
         return $e;
+    }
+
+    /**
+     * Pagamento de uma conta (1.1.12) — total ou parcial, com juros/multa ou desconto, sem contar nada em dobro:
+     *  - total (valor ausente, igual ao aberto, maior = juros/multa, ou menor com "quitado" = desconto): a conta é marcada
+     *    paga com o valor efetivamente pago (mesmo comportamento de setPaid);
+     *  - parcial (valor menor, sem quitar): a parte paga vira um lançamento PAGO separado, na mesma competência e
+     *    vencimento, e a conta original fica em aberto só com o saldo devedor. A soma continua igual ao total devido.
+     * Tudo fica no histórico (entry_payments) e na auditoria.
+     *
+     * @return array{entry: Entry, kind: string, paid_cents: int, remaining_cents: int, interest_cents: int, discount_cents: int}
+     */
+    public function pay(Entry $e, ?int $amountCents = null, bool $settle = false, ?string $method = null, string $channel = 'web'): array
+    {
+        if ($e->type !== 'despesa' || $e->paid) {
+            throw new BusinessRule('Esta conta já está paga ou não é uma despesa.', 'validacao');
+        }
+
+        return DB::transaction(function () use ($e, $amountCents, $settle, $method, $channel) {
+            $e = Entry::withPending()->lockForUpdate()->findOrFail($e->id);
+            if ($e->paid) {
+                throw new BusinessRule('Esta conta já foi paga.', 'validacao');
+            }
+            $open = (int) $e->amount_cents;
+            $amount = $amountCents && $amountCents > 0 ? $amountCents : $open;
+            $partial = $amount < $open && ! $settle;
+            $interest = max(0, $amount - $open);
+            $discount = $settle && $amount < $open ? $open - $amount : 0;
+            $paidEntry = null;
+            if ($partial) {
+                $paidEntry = $e->replicate(['id', 'paid', 'paid_at', 'amount_cents', 'recurrence_group', 'recurrence_kind', 'installment_no', 'installments_total', 'external_ref', 'created_at', 'updated_at', 'deleted_at']);
+                $paidEntry->description = Str::limit($e->description, 170, '').' (pagamento parcial)';
+                $paidEntry->amount_cents = $amount;
+                $paidEntry->paid = true;
+                $paidEntry->paid_at = today();
+                $paidEntry->payment_method = $method ?? $e->payment_method;
+                $paidEntry->source = $channel;
+                $paidEntry->save();
+                $e->amount_cents = $open - $amount;
+                $e->save();
+                $this->audit->log('lancamento.pagar_parcial', $e, ['pago' => $amount, 'restante' => $e->amount_cents, 'parte' => $paidEntry->id], channel: $channel);
+            } else {
+                $e->paid = true;
+                $e->paid_at = today();
+                $e->amount_cents = $amount;
+                if ($method) {
+                    $e->payment_method = $method;
+                }
+                $e->save();
+                $this->audit->log('lancamento.pagar', $e, ['valor' => $e->amount_cents], channel: $channel);
+            }
+            EntryPayment::query()->create(['company_id' => $e->company_id, 'entry_id' => $e->id, 'paid_entry_id' => $paidEntry?->id, 'original_cents' => $open,
+                'amount_cents' => $amount, 'interest_cents' => $interest, 'discount_cents' => $discount, 'kind' => $partial ? 'parcial' : 'total',
+                'paid_on' => today()->toDateString(), 'method' => $method, 'channel' => $channel]);
+            if ($interest || $discount) {
+                $this->audit->log('lancamento.pagamento_ajuste', $e, ['original' => $open, 'juros' => $interest, 'desconto' => $discount], channel: $channel);
+            }
+
+            return ['entry' => $e, 'kind' => $partial ? 'parcial' : 'total', 'paid_cents' => $amount, 'remaining_cents' => $partial ? (int) $e->amount_cents : 0,
+                'interest_cents' => $interest, 'discount_cents' => $discount, 'paid_entry' => $paidEntry];
+        });
     }
 
     /** Exclusão lógica (fica na auditoria). escopo "grupo" = esta e as próximas da série. */
@@ -399,5 +466,13 @@ class FinanceService
 
         return BankAccount::query()->where('company_id', $company->id)->whereKey($id)->value('id')
             ?? throw new BusinessRule('Conta bancária inválida para esta empresa.', 'validacao');
+    }
+
+    /** Ordem das chaves do tipo JSON do MySQL (tamanho e depois bytes) — o conteúdo não muda. */
+    private static function jsonOrder(array $a): array
+    {
+        uksort($a, fn ($x, $y) => [strlen((string) $x), (string) $x] <=> [strlen((string) $y), (string) $y]);
+
+        return $a;
     }
 }

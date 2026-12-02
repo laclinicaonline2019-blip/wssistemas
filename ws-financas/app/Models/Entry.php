@@ -17,7 +17,7 @@ class Entry extends Model
 
     protected $fillable = ['company_id', 'type', 'description', 'amount_cents', 'category', 'competence', 'due_date', 'paid', 'paid_at', 'bank_account_id',
         'recurrence_group', 'recurrence_kind', 'installment_no', 'installments_total', 'source', 'is_sample', 'external_ref', 'created_by',
-        'cost_center_id', 'approval_status', 'approved_by', 'approved_at', 'responsible'];
+        'cost_center_id', 'approval_status', 'approved_by', 'approved_at', 'responsible', 'payment_method'];
 
     public const PENDING = 'pendente';
 

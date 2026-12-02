@@ -24,6 +24,9 @@ return [
         // 1.1.7: modelo aprovado para avisar que o relatório semanal/mensal está pronto (fora da janela de 24 h)
         'report_template' => env('WHATSAPP_RELATORIO_TEMPLATE'),
         'report_template_lang' => env('WHATSAPP_RELATORIO_TEMPLATE_LANG', 'pt_BR'),
+        // 1.1.12: modelo aprovado para alertas do planejamento (1 variável de texto). Vazio = alertas só dentro da janela de 24 h.
+        'alert_template' => env('WHATSAPP_ALERTA_TEMPLATE'),
+        'alert_template_lang' => env('WHATSAPP_ALERTA_TEMPLATE_LANG', 'pt_BR'),
         // mensagens por número a cada 5 minutos (excedente é ignorado)
         'rate_per_5min' => (int) env('WHATSAPP_LIMITE_5MIN', 30),
     ],

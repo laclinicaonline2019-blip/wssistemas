@@ -82,7 +82,8 @@ class PrivacyService
                 DB::table($t)->where('account_id', $account->id)->delete();
             }
             // 1.1.7: centros de custo, categorias, metas, relatórios, pedidos de plano e prévias de importação
-            foreach (['cost_centers', 'company_categories', 'budgets', 'report_runs', 'report_preferences', 'plan_change_requests', 'import_batches', 'ai_usage_logs', 'subscription_ai'] as $t) {
+            foreach (['cost_centers', 'company_categories', 'budgets', 'report_runs', 'report_preferences', 'plan_change_requests', 'import_batches', 'ai_usage_logs', 'subscription_ai',
+                'entry_payments', 'goal_contributions', 'financial_goals', 'notification_logs'] as $t) {
                 if (Schema::hasTable($t)) {
                     DB::table($t)->where('account_id', $account->id)->delete();
                 }

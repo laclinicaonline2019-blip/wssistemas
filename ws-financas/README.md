@@ -38,11 +38,31 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.11 1.1.1   # → dist/ws-financas-1.1.11.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.12 1.1.1   # → dist/ws-financas-1.1.12.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## Novidades da 1.1.12 (consultor financeiro pelo WhatsApp — tudo opcional)
+- Defeitos da homologação corrigidos:
+  - "Corrija o último lançamento. O valor correto foi 65 reais" corrige, sem criar conta;
+  - "todas as receitas do mês";
+  - relatório mensal do mês citado, agrupado por categoria;
+  - "Se eu seguir essas sugestões…" responde só a simulação;
+  - listas sem o limite de 8, com "ver mais" e "mostra tudo";
+  - lançamentos ≠ categorias.
+- Linguagem informal ("qto", "oq tô devendo?", "e ontem?", "errei, foi 80", "apaga esse gasto"). Consultas, correções e exclusões **nunca** criam lançamentos.
+- Corrigir e apagar em linguagem natural, com confirmação, lista de opções, permissões e auditoria.
+- **Orçamento** por categoria e geral, mensal ou só de um mês:
+  - avisos em 80%, 100% e acima, sem repetir;
+  - "quanto ainda posso gastar?", "por dia" e "posso gastar 200 numa festa?".
+- **Dívidas de meses anteriores** não somem: "paguei a energia de outubro" paga só outubro. Pagamento parcial, juros e desconto, com histórico.
+- **Metas financeiras**: o guardado informado fica separado da economia estimada.
+- **Alertas e lembretes** configuráveis por entidade: janela de 24 h, modelo da Meta, sem repetição, histórico.
+- Nova tela **Planejamento** no painel.
+- Migração aditiva; reversão para a 1.1.11 sem perda.
+- Relatório: [docs/RELATORIO-1.1.12.md](docs/RELATORIO-1.1.12.md) · configurações: [docs/CONFIGURACOES-1.1.12.md](docs/CONFIGURACOES-1.1.12.md).
 
 ## Novidades da 1.1.11 (economia desde a primeira despesa)
 - "Onde posso economizar?" responde desde a 1ª despesa: análise preliminar do mês, gastos por categoria, reduções sugeridas e economia estimada em R$ e %, projeção do mês (com 7+ dias de lançamentos) e aviso quando o histórico ainda é curto. Antes, sem um mês completo, respondia que não havia despesas suficientes.

@@ -26,7 +26,9 @@ class AiInterpreter
     }
 
     public const INTENTS = ['despesa', 'receita', 'pagar', 'consulta_pagar', 'consulta_receber', 'consulta_gastos', 'consulta_recebido', 'saldo', 'por_categoria', 'resumo',
-        'economia', 'maiores_gastos', 'comparar', 'relatorio', 'conversa', 'ajuda', 'desconhecido'];
+        'economia', 'maiores_gastos', 'comparar', 'relatorio', 'conversa', 'ajuda', 'desconhecido',
+        // 1.1.12 — nunca criam lançamento; a execução é das regras do sistema, sempre com confirmação quando alteram algo
+        'corrigir', 'excluir', 'listar', 'dividas', 'posso_gastar', 'orcamento_consulta', 'simular', 'meta_consulta'];
 
     /**
      * Interpreta a mensagem (1.1.10: linguagem natural, valores por extenso, erros de digitação, datas, forma de pagamento,
@@ -69,6 +71,9 @@ class AiInterpreter
             ."consulta_pagar = contas em aberto/a vencer; consulta_receber = a receber; consulta_gastos = quanto gastou; consulta_recebido = quanto recebeu; saldo; "
             ."por_categoria; resumo = resumo do mês; economia = onde economizar/reduzir despesas/saúde financeira; maiores_gastos; comparar = comparar meses; "
             ."relatorio; conversa = outra pergunta ou análise sobre as finanças do cliente; ajuda = como usar; desconhecido = não é sobre finanças.\n"
+            ."corrigir = alterar um lançamento JÁ registrado (valor, categoria, forma de pagamento, data, não pago) — nunca é despesa nova; "
+            ."excluir = apagar/cancelar um lançamento já registrado; listar = ver a lista completa de lançamentos; dividas = contas atrasadas, o que está devendo, contas de meses anteriores; "
+            ."posso_gastar = quanto ainda pode gastar ou se pode fazer um gasto; orcamento_consulta = limites/orçamentos; simular = o que acontece com o saldo se seguir sugestões; meta_consulta = metas de economia.\n"
             ."Use o histórico para entender perguntas complementares (ex.: \"e no mês passado?\" repete a consulta anterior com outro período).\n"
             .'Nunca invente valores: se o cliente não disse o valor, amount = null. Não responda a pergunta: só extraia os campos.';
         $hist = '';

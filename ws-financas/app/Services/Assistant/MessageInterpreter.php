@@ -59,8 +59,19 @@ class MessageInterpreter
         if (preg_match('/\b(desfazer|desfaz|desfaca)\b|\b(cancela|cancelar|apaga|apagar|exclui|excluir|remove|remover|estorna|estornar)( o| a)? (ultimo|ultima|lancamento|isso)\b|^(cancela|cancelar)$/u', $n)) {
             return ['intent' => 'desfazer'] + $r;
         }
-        if (preg_match('/\b(corrig\w*|na verdade|errei|o certo e|o correto e)\b/u', $n) && ($v = $this->amount($raw)) !== null) {
-            return ['intent' => 'corrigir', 'amount_cents' => $v[0]] + $r;
+        // 1.1.12: correções, exclusões, listas completas, dívidas, limites, metas, simulações, consultor e preferências —
+        // nada disso cria lançamento (antes "Corrija o último lançamento… 65 reais" virava uma despesa nova)
+        if (($plan = (new PlanningRules($this))->detect($n, $raw, $today, $prep['method'])) !== null) {
+            if ($plan['intent'] === 'consultor' && ($plan['topic'] ?? '') === 'categoria_mais') {
+                $plan = ['intent' => 'maiores_gastos', 'period' => $this->pastPeriod($n, $today), 'months' => 3, 'business' => false];
+            }
+            $plan['company_hint'] = $this->companyHint($raw, $n);
+            if (in_array($plan['intent'], ['listar'], true)) {
+                $plan['period'] = $this->customPeriod($n, $today) ?? (in_array($plan['list'], ['a_pagar', 'a_receber'], true) ? $this->period($n, $today) : $this->pastPeriod($n, $today));
+                $plan['period_explicit'] = $this->periodMentioned($n, $today);
+            }
+
+            return $plan + $r;
         }
 
         // --- aprovação de despesas de funcionários (1.1.7; só administrador/gestor executam)
@@ -107,8 +118,9 @@ class MessageInterpreter
         }
 
         // --- relatório da entidade (semana/mês), o mesmo enviado automaticamente
-        if (preg_match('/^(me (manda|envia|mostra|mostre) (o )?)?(relatorio|relatorios)\b(.*)$/u', $n, $m)) {
-            $rest = $m[5];
+        // 1.1.12: "Quero meu relatório mensal de dezembro, agrupado por categoria" também é pedido de relatório
+        if (preg_match('/^((por favor|quero|queria|gostaria|gostaria de|preciso|preciso do|preciso de|me|manda|mande|envia|envie|mostra|mostre|gera|gere|ver|receber|o|meu|um|da|de|do)\s+){0,5}(relatorio|relatorios)\b(?<rest>.*)$/u', $n, $m)) {
+            $rest = preg_replace('/\b(agrupad[oa]s?|separad[oa]s?|dividid[oa]s?) por categorias?\b|\bpor categorias?\b|\bcom (as )?categorias\b/u', ' ', $m['rest']) ?? $m['rest'];
             $r['report_kind'] = preg_match('/\b(mes|mensal)\b/u', $rest) ? 'mensal' : 'semanal';
             $r['report_current'] = (bool) preg_match('/\b(deste|desse|este|esse|atual)\b/u', $rest)
                 || (bool) preg_match('/\b(do|no) mes\b(?!\s+(passado|anterior))/u', $rest);   // 1.1.11: "relatório do mês" = mês em andamento
@@ -342,14 +354,14 @@ class MessageInterpreter
      */
     private function queryFilter(string $n, string $type): array
     {
-        $strip = '/\b(hoje|ontem|anteontem|(n?esta|n?essa|na) semana|semana passada|(n?este|n?esse|no) mes|mes passado|ultimo mes|mes anterior|(n?este|n?esse|no) ano|ano todo|ate agora|ate hoje|total|no total|ao todo|por favor|'
+        $strip = '/\b(hoje|ontem|anteontem|(n?esta|n?essa|na|da|desta|dessa) semana|(do|deste|desse|neste|nesse) (mes|ano|dia)|semana passada|(n?este|n?esse|no) mes|mes passado|ultimo mes|mes anterior|(n?este|n?esse|no) ano|ano todo|ate agora|ate hoje|total|no total|ao todo|por favor|'
             .'(em|de|no mes de|do mes de|mes de) ('.implode('|', array_map(fn ($m) => Str::ascii($m), Months::NAMES)).'))\b/u';
         $q = trim(preg_replace('/\s+/', ' ', preg_replace($strip, ' ', $n) ?? '') ?? '');
         if (! preg_match('/\b(?:de|com|em|no|na|nos|nas|pra|para|do|da)\s+([a-z0-9][a-z0-9 ]{1,40})$/u', $q, $m)) {
             return [null, null];
         }
         $term = trim(preg_replace('/^(o|a|os|as|um|uma|meu|minha|meus|minhas)\s+/u', '', $m[1]) ?? '');
-        if ($term === '' || preg_match('/^(despesas?|gastos?|receitas?|entradas?|dinheiro|reais|tudo|mim|voce)$/u', $term)) {
+        if ($term === '' || preg_match('/^(despesas?|gastos?|receitas?|entradas?|dinheiro|reais|tudo|mim|voce|mes|semana|ano|dia|periodo)$/u', $term)) {
             return [null, null];
         }
         $cat = CategoryGuesser::find($term, $type);
@@ -455,6 +467,14 @@ class MessageInterpreter
         };
 
         return max(2, min(12, $k));
+    }
+
+    /** Valor (em centavos) citado num texto livre, ou null. */
+    public function amountIn(string $text): ?int
+    {
+        $v = $this->amount(PtText::prepare($text)['text']);
+
+        return $v[0] ?? null;
     }
 
     /** Valor de uma resposta curta ("120", "cento e vinte", "R$ 39,90") — para quando o assistente perguntou o valor. */

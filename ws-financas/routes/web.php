@@ -11,6 +11,7 @@ use App\Http\Controllers\PageController;
 use App\Http\Controllers\PrivacyController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReportPreferenceController;
+use App\Http\Controllers\PlanningController;
 use App\Http\Controllers\SummaryController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\SignupController;
@@ -80,6 +81,15 @@ Route::middleware(['auth', '2fa'])->group(function () {
         });
 
         Route::get('/resumo', [SummaryController::class, 'show'])->middleware('ability:financeiro.ver')->name('summary');
+        Route::get('/planejamento', [PlanningController::class, 'show'])->middleware('ability:financeiro.ver')->name('planning.show');
+        Route::middleware('ability:empresas.gerenciar')->group(function () {
+            Route::post('/planejamento/{company}/orcamento', [PlanningController::class, 'budget'])->name('planning.budget');
+            Route::delete('/planejamento/orcamento/{budget}', [PlanningController::class, 'budgetRemove'])->name('planning.budget.remove');
+            Route::post('/planejamento/{company}/metas', [PlanningController::class, 'goal'])->name('planning.goal');
+            Route::post('/planejamento/metas/{goal}/valor', [PlanningController::class, 'contribute'])->name('planning.goal.contribute');
+            Route::post('/planejamento/metas/{goal}/encerrar', [PlanningController::class, 'goalToggle'])->name('planning.goal.toggle');
+            Route::put('/planejamento/{company}/preferencias', [PlanningController::class, 'preferences'])->name('planning.preferences');
+        });
         Route::middleware('ability:relatorios.automaticos')->group(function () {
             Route::get('/relatorios-automaticos', [ReportPreferenceController::class, 'show'])->name('report_prefs.show');
             Route::put('/relatorios-automaticos', [ReportPreferenceController::class, 'update'])->name('report_prefs.update');

@@ -59,6 +59,14 @@ e informe o nome em `WHATSAPP_REMINDER_TEMPLATE`. Sem modelo, nenhum lembrete é
 * **Metas** mensais/semanais (total e por categoria): o lançamento avisa "⚠️ Meta mensal: 90% usada" ou "🚨 Meta estourada".
 * `relatório` / `relatório mensal` / `relatório deste mês empresa X`: o mesmo texto dos envios automáticos.
 
+**1.1.12 — alertas e lembretes do planejamento** (opcionais por entidade; tela *Planejamento*):
+- **O que avisam:** contas a vencer ou do dia, atrasadas, dívidas de meses anteriores, valores a receber, risco de saldo, metas e limites.
+- **Como saem:** o comando `wsf:alertas` roda de hora em hora pelo cron existente e respeita o horário e a frequência escolhidos. Só recebem os números com "Aceita lembretes" que veem a entidade inteira.
+- **Janela de 24 h:** dentro dela, o alerta vai em texto livre. Fora dela, exige modelo aprovado em `WHATSAPP_ALERTA_TEMPLATE` (categoria *Utilidade*, pt_BR, 1 variável), por exemplo:
+  `🔔 Aviso do WS Finanças em Dia: {{1}} Responda a esta mensagem para ver os detalhes.`
+  Sem o modelo, o alerta fica no histórico como "ignorado".
+- **Sem repetição:** cada alerta tem chave única. Só as falhas são tentadas de novo, no máximo 3 vezes.
+
 **Relatórios automáticos (custo e consentimento da Meta):** saem segunda-feira (semana anterior) e dia 1º (mês anterior), um por entidade, só para quem optou (cadastro ou *Relatórios automáticos*). Se a pessoa conversou com o assistente nas últimas 24 h, vai o texto completo (sem modelo). Fora da janela, a Meta exige **modelo aprovado** (`WHATSAPP_RELATORIO_TEMPLATE`, categoria *Utility*, cobrado por conversa). Sugestão de modelo (pt_BR, 4 variáveis):
 `Seu relatório {{1}} de {{2}} está pronto: despesas {{3}}, saldo {{4}}. Responda RELATÓRIO para ver o detalhe e as sugestões de economia.`
 Sem o modelo configurado, o envio por WhatsApp fora da janela é registrado como "ignorado" (o e-mail, se marcado, segue). Cada envio é registrado uma única vez por entidade + período + canal (o cron pode repetir sem duplicar).

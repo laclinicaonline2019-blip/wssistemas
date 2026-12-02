@@ -19,6 +19,7 @@ class BackupService
     public const TABLES = ['plans', 'accounts', 'users', 'memberships', 'companies', 'company_access', 'subscriptions', 'invoices', 'subscription_events', 'webhook_events',
         'platform_settings', 'bank_accounts', 'entries', 'debts', 'company_settings', 'local_imports',
         'cost_centers', 'company_categories', 'budgets', 'report_preferences', 'report_runs', 'plan_change_requests', 'import_batches',
+        'entry_payments', 'financial_goals', 'goal_contributions', 'notification_logs',
         'ai_providers', 'plan_ai_prices', 'subscription_ai', 'whatsapp_contacts', 'whatsapp_messages', 'whatsapp_pendings',
         'usage_counters', 'audit_logs', 'audit_chain_head', 'password_reset_tokens'];
 

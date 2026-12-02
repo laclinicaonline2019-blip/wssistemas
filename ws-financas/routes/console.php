@@ -109,6 +109,11 @@ Artisan::command('wsf:reminders', function (Reminders $reminders, TenantContext 
     $this->info($n.' lembretes enviados.');
 })->purpose('Lembretes de contas do dia no WhatsApp (somente com modelo aprovado e opt-in)');
 
+Artisan::command('wsf:alertas', function (\App\Services\Planning\Alerts $alerts) {
+    $r = $alerts->run();
+    $this->info('Alertas: '.json_encode($r, JSON_UNESCAPED_UNICODE));
+})->purpose('Alertas e lembretes opcionais do planejamento (vencimentos, atrasos, dívidas, risco, metas, limites) — sem repetição');
+
 Artisan::command('wsf:reports {tipo : semanal ou mensal} {--data= : data de referência AAAA-MM-DD (padrão: hoje)}', function (ReportDispatcher $reports, TenantContext $ctx) {
     $kind = (string) $this->argument('tipo');
     if (! in_array($kind, ['semanal', 'mensal'], true)) {
@@ -135,6 +140,8 @@ Schedule::command('wsf:heartbeat')->everyMinute();
 Schedule::command('queue:work --stop-when-empty --max-time=50')->everyMinute()->withoutOverlapping();
 Schedule::command('wsf:billing:run')->hourly()->withoutOverlapping();
 Schedule::command('wsf:reminders')->dailyAt('08:05');
+// 1.1.12: de hora em hora; cada entidade recebe no horário escolhido (padrão 8h) e cada alerta sai uma única vez
+Schedule::command('wsf:alertas')->hourlyAt(12)->withoutOverlapping();
 // relatórios: segunda (semana anterior) e dia 1º (mês anterior); repetições no mesmo dia completam lotes sem duplicar
 foreach (['07:40', '08:40', '10:40', '14:40'] as $t) {
     Schedule::command('wsf:reports semanal')->weeklyOn(1, $t)->withoutOverlapping();

@@ -181,6 +181,42 @@ class InboundProcessor
 
     private function reply(string $to, ?string $accountId, string $text): ?string
     {
+        // 1.1.12: resposta longa ("mostra tudo") vai em várias mensagens, quebrando em linhas (limite do WhatsApp: 4.096)
+        $parts = self::split($text);
+        foreach ($parts as $part) {
+            $this->sendOne($to, $accountId, $part);
+        }
+
+        return $text;
+    }
+
+    /** @return list<string> */
+    public static function split(string $text, int $max = 3800): array
+    {
+        if (mb_strlen($text) <= $max) {
+            return [$text];
+        }
+        $parts = [];
+        $cur = '';
+        foreach (explode("\n", $text) as $line) {
+            $line = mb_substr($line, 0, $max);
+            if ($cur !== '' && mb_strlen($cur) + 1 + mb_strlen($line) > $max) {
+                $parts[] = $cur;
+                $cur = $line;
+            } else {
+                $cur = $cur === '' ? $line : $cur."\n".$line;
+            }
+        }
+        if ($cur !== '') {
+            $parts[] = $cur;
+        }
+        $n = count($parts);
+
+        return $n > 1 ? array_map(fn ($p, $i) => $p."\n(".($i + 1).'/'.$n.')', $parts, array_keys($parts)) : $parts;
+    }
+
+    private function sendOne(string $to, ?string $accountId, string $text): ?string
+    {
         $id = $this->wa->sendText($to, $text);
         $r = $this->wa->lastResult ?? [];
         $ctx = ['resultado' => $id ? 'aceita' : 'falhou', 'modo' => $this->wa->mock() ? 'mock' : 'cloud', 'http' => $r['http'] ?? null]

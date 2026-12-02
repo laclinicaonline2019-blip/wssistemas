@@ -256,25 +256,51 @@ class PeriodReport
         return $out;
     }
 
-    /** Avisos de meta logo depois de lançar uma despesa (mês e semana da data do gasto). @return list<string> */
+    /**
+     * Avisos de meta logo depois de lançar uma despesa (mês e semana da data do gasto).
+     * 1.1.12: cada nível (80%, 100%, acima — ou os percentuais escolhidos) avisa UMA vez por período e por limite
+     * (registro com chave única); limite só deste mês tem prioridade sobre o mensal; avisos podem ser desligados.
+     * A despesa é sempre registrada, mesmo acima do limite.
+     *
+     * @return list<string>
+     */
     public function goalWarnings(Company $company, ?string $category, CarbonImmutable $date): array
     {
+        $prefs = \App\Models\CompanySetting::planningFor($company->id);
+        if (! $prefs['budget_alerts']) {
+            return [];
+        }
+        $planner = app(\App\Services\Planning\Planner::class);
         $warn = [];
         foreach (['mes' => [$date->startOfMonth(), $date->endOfMonth()->startOfDay()], 'semana' => [$date->startOfWeek(CarbonImmutable::MONDAY), $date->endOfWeek(CarbonImmutable::SUNDAY)->startOfDay()]] as $period => [$from, $to]) {
-            $budgets = Budget::query()->where('company_id', $company->id)->where('period', $period)->whereIn('category', array_filter(['', (string) $category], fn ($c) => $c !== null))->get();
+            $budgets = ($period === 'mes'
+                ? Budget::effective($company->id, $date->format('Y-m'))->values()
+                : Budget::query()->where('company_id', $company->id)->where('period', 'semana')->get())
+                ->filter(fn ($b) => in_array($b->category, ['', (string) $category], true) && $b->amount_cents > 0 && ($b->alerts_enabled ?? true));
             if ($budgets->isEmpty()) {
                 continue;
             }
             $exp = $this->rows($company, $from, $to)->where('type', 'despesa');
-            foreach ($this->goals($company, $period, $exp) as $g) {
-                if ($g['categoria'] !== '' && $g['categoria'] !== $category) {
+            $key = $period === 'mes' ? $date->format('Y-m') : $from->toDateString();
+            foreach ($budgets as $b) {
+                $spent = (int) ($b->category === '' ? $exp->sum('amount_cents') : $exp->where('category', $b->category)->sum('amount_cents'));
+                $pct = round($spent * 100 / $b->amount_cents, 1);
+                $rotulo = ($period === 'mes' ? 'mensal' : 'semanal').($b->category === '' ? '' : ' de '.$b->category);
+                $hit = null;
+                foreach (array_merge($b->levels($prefs['alert_levels']), ['acima']) as $level) {
+                    $reached = $level === 'acima' ? $spent > $b->amount_cents : $pct >= $level;
+                    if ($reached && $planner->once($company, 'orcamento', 'orc:'.$b->id.':'.$key.':'.$level, 'resposta', $rotulo.' '.$level)) {
+                        $hit = $level;
+                    }
+                }
+                if ($hit === null) {
                     continue;
                 }
-                if ($g['gasto'] > $g['meta']) {
-                    $warn[] = '🚨 Meta '.$g['rotulo'].' estourada: '.Money::brl($g['gasto']).' de '.Money::brl($g['meta']).'.';
-                } elseif ($g['pct'] >= (int) config('wsf.reports.goal_warning_percent', 80)) {
-                    $warn[] = '⚠️ Meta '.$g['rotulo'].': '.self::pct($g['pct']).' usada ('.Money::brl($g['gasto']).' de '.Money::brl($g['meta']).').';
-                }
+                $warn[] = match (true) {
+                    $hit === 'acima' => '🚨 Meta '.$rotulo.' estourada: '.Money::brl($spent).' de '.Money::brl($b->amount_cents).' (passou '.Money::brl($spent - $b->amount_cents).'). O lançamento foi registrado normalmente.',
+                    $hit >= 100 => '🚨 Meta '.$rotulo.' atingida: '.Money::brl($spent).' de '.Money::brl($b->amount_cents).' (100%).',
+                    default => '⚠️ Meta '.$rotulo.': '.self::pct($pct).' usada ('.Money::brl($spent).' de '.Money::brl($b->amount_cents).'). Disponível: '.Money::brl(max(0, $b->amount_cents - $spent)).'.',
+                };
             }
         }
 
