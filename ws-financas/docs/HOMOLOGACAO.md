@@ -83,6 +83,19 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
 
+## Atualização 1.1.15 (lembretes de renovação + fim das mensagens espontâneas) — homologação
+
+1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.15.zip` ("Pacote válido: 1.1.14 → 1.1.15"). A migração só cria a tabela `whatsapp_contact_prefs`. Nenhuma chave, configuração ou lançamento é alterado.
+2. Siga o roteiro da seção 7 de [RELATORIO-1.1.15.md](RELATORIO-1.1.15.md):
+   - nenhuma mensagem espontânea;
+   - "📌 Avisos do dia" com a resposta à primeira pergunta, uma vez por dia;
+   - lembrete de renovação ("Verificar e enviar agora", com a janela aberta);
+   - cancelamento ao confirmar o pagamento;
+   - desativação pelo titular.
+3. 🔧 Aprove na Meta o modelo de utilidade de renovação (seção 3.4 do relatório) e informe o nome em **Proprietário → Lembretes de renovação**.
+4. Confira a auditoria (**Verificar**) e o [CHECKLIST-PUBLICACAO-COMERCIAL.md](CHECKLIST-PUBLICACAO-COMERCIAL.md).
+5. Se precisar voltar: **Atualizações → Reverter** volta à 1.1.14 sem apagar dados. Na 1.1.14, as rotinas de alertas voltam a enviar sozinhas. Para reaplicar, atualize de novo com o mesmo ZIP.
+
 ## Atualização 1.1.14 (corretiva — homologação real pelo WhatsApp) — homologação
 
 1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.14.zip` ("Pacote válido: 1.1.13 → 1.1.14"). Não há migração; nenhuma chave, configuração ou lançamento é alterado.

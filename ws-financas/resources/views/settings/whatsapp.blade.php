@@ -14,7 +14,7 @@
   @else
     <div class="banner warn" role="status"><span>O número oficial do WhatsApp do WS Finanças em Dia ainda não foi configurado pela plataforma. Você pode cadastrar os celulares agora; a validação fica disponível assim que o número for informado. Em caso de dúvida: {{ config('wsf.brand.support_email') }}.</span></div>
   @endif
-  <p class="mt0">Somente os números abaixo conseguem lançar ou consultar pelo WhatsApp oficial. Um número ligado a um usuário segue as permissões dele (por exemplo, o contador só consulta as empresas autorizadas). Lembretes automáticos só são enviados a quem marcar a opção (regra da Meta).</p>
+  <p class="mt0">Somente os números abaixo conseguem lançar ou consultar pelo WhatsApp oficial. Um número ligado a um usuário segue as permissões dele (por exemplo, o contador só consulta as empresas autorizadas). O assistente só envia mensagens como resposta: avisos do dia (contas, alertas e relatórios) chegam junto com a resposta à sua primeira pergunta ou lançamento do dia, para quem marcar "Aceita lembretes". A única mensagem enviada por iniciativa do sistema é o lembrete de renovação da assinatura, para o titular (pode ser desativado no número dele).</p>
   @if ($official && $hasVerified && $plan?->has('whatsapp'))
     <a class="btn primary" href="{{ \App\Services\WhatsApp\OfficialNumber::link('ajuda') }}" target="_blank" rel="noopener">💬 Abrir assistente financeiro no WhatsApp</a>
     <span class="small muted">Abra no celular validado para lançar receitas e despesas e fazer consultas (ex.: "100 almoço", "qual meu saldo?").</span>
@@ -47,7 +47,8 @@
       <div class="field"><label>Usuário vinculado</label><select name="user_id"><option value="">Nenhum</option>@foreach ($members as $m)<option value="{{ $m->user_id }}" @selected($c->user_id===$m->user_id)>{{ $m->user->name }} ({{ \App\Models\Membership::ROLES[$m->role] }})</option>@endforeach</select></div>
       <div class="checks full"><label><input type="hidden" name="can_write" value="0"><input type="checkbox" name="can_write" value="1" @checked($c->can_write)> Pode lançar</label>
         <label><input type="hidden" name="reminders_opt_in" value="0"><input type="checkbox" name="reminders_opt_in" value="1" @checked($c->reminders_opt_in)> Aceita lembretes</label>
-        <label><input type="hidden" name="active" value="0"><input type="checkbox" name="active" value="1" @checked($c->active)> Ativo</label></div>
+        <label><input type="hidden" name="active" value="0"><input type="checkbox" name="active" value="1" @checked($c->active)> Ativo</label>
+        @if ($c->user_id && $members->firstWhere('user_id', $c->user_id)?->role === 'admin')<label><input type="hidden" name="renewal_reminders" value="0"><input type="checkbox" name="renewal_reminders" value="1" @checked(! in_array($c->id, $renewalOff, true))> Receber lembretes de renovação da assinatura</label>@endif</div>
       @if (! $c->user_id)@include('partials.employee-rules', ['rules' => $c, 'centers' => $centers, 'withCompanies' => true, 'companies' => $allCompanies])@else<p class="small muted full">Regras de aprovação e centros de custo: as do usuário vinculado (em Usuários).</p>@endif
       <div class="formacts full"><button class="btn primary" type="submit">Salvar</button></div>
     </form>

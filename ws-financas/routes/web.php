@@ -173,6 +173,9 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::post('/ia/simular', [Admin\AiController::class, 'simulate'])->middleware('throttle:30,1')->name('ai.simulate');
         Route::post('/ia/fornecedor/{code}', [Admin\AiController::class, 'saveProvider'])->where('code', '[a-z]+')->name('ai.provider');
         Route::post('/ia/fornecedor/{code}/testar', [Admin\AiController::class, 'test'])->where('code', '[a-z]+')->middleware('throttle:10,1')->name('ai.test');
+        Route::get('/renovacao', [Admin\RenewalController::class, 'index'])->name('renewals');
+        Route::post('/renovacao/configuracao', [Admin\RenewalController::class, 'settings'])->name('renewals.settings');
+        Route::post('/renovacao/executar', [Admin\RenewalController::class, 'runNow'])->middleware('throttle:5,1')->name('renewals.run');
         Route::get('/sistema', [Admin\SystemController::class, 'index'])->name('system');
         Route::post('/sistema/backup', [Admin\SystemController::class, 'backup'])->name('system.backup');
         Route::post('/sistema/email-teste', [Admin\SystemController::class, 'mailTest'])->middleware('throttle:5,1')->name('system.mail_test');

@@ -13,11 +13,77 @@ use Illuminate\Support\Facades\Log;
  *  - Avisos iniciados pela plataforma (lembretes): somente com modelo (template) aprovado + opt-in.
  *  - Webhook: GET de verificação (hub.verify_token) e POST assinado (X-Hub-Signature-256, HMAC do corpo com o App Secret).
  * Modo "mock" (desenvolvimento/homologação): nada sai para a Meta; mensagens ficam em `sent`.
+ *
+ * 1.1.15 — PROTEÇÃO CENTRAL contra mensagens espontâneas: todo envio declara a finalidade e só dois casos passam:
+ *  - "resposta": somente ao número cuja mensagem está sendo processada agora (InboundProcessor::process abre o contexto);
+ *  - "renovacao": os lembretes de renovação da assinatura (RenewalReminders) — a ÚNICA exceção à proibição.
+ * Qualquer outro disparo (alertas, lembretes de contas, relatórios, código antigo ou novo) é bloqueado e registrado.
+ * Alertas, contas do dia e relatórios seguem para o cliente junto com a resposta à primeira pergunta/lançamento do dia.
  */
 class WhatsAppClient
 {
+    public const PURPOSE_REPLY = 'resposta';
+
+    public const PURPOSE_RENEWAL = 'renovacao';
+
     /** @var list<array{to:string, type:string, body:string}> */
     public static array $sent = [];
+
+    /** @var list<array{to:string, purpose:string}> envios bloqueados pela proteção (sem conteúdo) */
+    public static array $blocked = [];
+
+    /** hash do número que está sendo respondido agora (null = nenhuma mensagem em processamento) */
+    private static ?string $replyingTo = null;
+
+    /** Abre o contexto de resposta: durante $fn só esse número pode receber texto (resposta à mensagem dele). */
+    public static function replying(string $to, callable $fn): mixed
+    {
+        $prev = self::$replyingTo;
+        self::$replyingTo = \App\Models\WhatsappContact::hashPhone($to);
+        try {
+            return $fn();
+        } finally {
+            self::$replyingTo = $prev;
+        }
+    }
+
+    /** hash do número que o serviço de lembretes de renovação está atendendo agora (única exceção espontânea) */
+    private static ?string $renewalTo = null;
+
+    /** Usado SOMENTE por RenewalReminders, depois de verificar assinatura, Asaas, autorização e repetição. */
+    public static function renewing(string $to, callable $fn): mixed
+    {
+        $prev = self::$renewalTo;
+        self::$renewalTo = \App\Models\WhatsappContact::hashPhone($to);
+        try {
+            return $fn();
+        } finally {
+            self::$renewalTo = $prev;
+        }
+    }
+
+    /** A proteção central: só resposta ao número em atendimento ou lembrete de renovação. */
+    public function allowed(string $to, string $purpose): bool
+    {
+        return match ($purpose) {
+            self::PURPOSE_REPLY => self::$replyingTo !== null && hash_equals(self::$replyingTo, \App\Models\WhatsappContact::hashPhone($to)),
+            self::PURPOSE_RENEWAL => self::$renewalTo !== null && hash_equals(self::$renewalTo, \App\Models\WhatsappContact::hashPhone($to)),
+            default => false,
+        };
+    }
+
+    private function guard(string $to, string $purpose): bool
+    {
+        if ($this->allowed($to, $purpose)) {
+            return true;
+        }
+        self::$blocked[] = ['to' => substr(preg_replace('/\D/', '', $to) ?? '', -4), 'purpose' => $purpose];
+        $this->lastResult = ['http' => null, 'erro' => 'bloqueado_protecao', 'titulo' => 'envio espontâneo bloqueado (finalidade: '.$purpose.')'];
+        Log::warning('WhatsApp: envio espontâneo bloqueado pela proteção central', ['finalidade' => $purpose, 'final' => substr(preg_replace('/\D/', '', $to) ?? '', -4)]);
+        WebhookDiagnostics::warning('envio_bloqueado', ['finalidade' => $purpose]);
+
+        return false;
+    }
 
     /** Resultado do último envio à Meta (sem dados privados): http, codigo e titulo do erro. */
     public ?array $lastResult = null;
@@ -27,15 +93,22 @@ class WhatsAppClient
         return config('services.whatsapp.mode') !== 'cloud';
     }
 
-    public function sendText(string $to, string $text): ?string
+    public function sendText(string $to, string $text, string $purpose = self::PURPOSE_REPLY): ?string
     {
+        if (! $this->guard($to, $purpose)) {
+            return null;
+        }
+
         return $this->post(['messaging_product' => 'whatsapp', 'recipient_type' => 'individual', 'to' => $to, 'type' => 'text',
             'text' => ['preview_url' => false, 'body' => mb_substr($text, 0, 4096)]], $text);
     }
 
     /** @param list<string> $params */
-    public function sendTemplate(string $to, string $name, string $lang, array $params): ?string
+    public function sendTemplate(string $to, string $name, string $lang, array $params, string $purpose = 'espontaneo'): ?string
     {
+        if (! $this->guard($to, $purpose)) {
+            return null;
+        }
         $components = $params ? [['type' => 'body', 'parameters' => array_map(fn ($v) => ['type' => 'text', 'text' => (string) $v], $params)]] : [];
 
         return $this->post(['messaging_product' => 'whatsapp', 'to' => $to, 'type' => 'template',

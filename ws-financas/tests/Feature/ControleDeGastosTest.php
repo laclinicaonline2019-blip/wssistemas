@@ -347,7 +347,7 @@ class ControleDeGastosTest extends TestCase
         WhatsAppClient::$sent = [];
 
         $r = $this->ctx()->runAsSystem(fn () => app(ReportDispatcher::class)->run('semanal'));
-        $this->assertSame(['enviados' => 2, 'ignorados' => 2, 'falhas' => 0, 'pendentes' => 0], $r);   // e-mail de cada entidade; WhatsApp fora da janela e sem modelo
+        $this->assertSame(['enviados' => 2, 'ignorados' => 0, 'falhas' => 0, 'pendentes' => 0, 'aguardando' => 2], $r);   // e-mail de cada entidade; WhatsApp aguarda a 1ª pergunta do cliente (1.1.15)
         $mails = $this->mails();
         $this->assertCount(2, $mails);
         $byName = collect($mails)->mapWithKeys(fn ($m) => [$m->getOriginalMessage()->getSubject() => $m->getOriginalMessage()->getTextBody()]);
@@ -363,18 +363,20 @@ class ControleDeGastosTest extends TestCase
         $this->assertStringContainsString('Despesas: '.Money::brl(150000), $cpfMail);
         $this->assertStringContainsString('relatório semanal', mb_strtolower(collect($mails)->first()->getOriginalMessage()->getSubject()));
         $this->assertSame([], WhatsAppClient::$sent);
-        $this->assertSame(2, ReportRun::withoutGlobalScopes()->where('status', 'ignorado')->where('detail', 'like', '%sem modelo aprovado%')->count());
+        $this->assertSame(2, ReportRun::withoutGlobalScopes()->where('status', 'aguardando')->where('channel', 'whatsapp')->count());
 
         // de novo (cron repetido): nada é reenviado
         $r2 = $this->ctx()->runAsSystem(fn () => app(ReportDispatcher::class)->run('semanal'));
-        $this->assertSame(0, $r2['enviados'] + $r2['falhas'] + $r2['ignorados']);
+        $this->assertSame(0, $r2['enviados'] + $r2['falhas'] + $r2['ignorados'] + $r2['aguardando']);
         $this->assertCount(2, $this->mails());
         $this->assertSame(4, ReportRun::withoutGlobalScopes()->count());
 
-        // pelo WhatsApp sob demanda: o mesmo relatório, por entidade
+        // pelo WhatsApp sob demanda: o mesmo relatório, por entidade — e os automáticos guardados seguem junto, uma única vez
         $this->send('relatório empresa A');
-        $this->assertStringContainsString('Relatório semanal — Loja Centro', $this->reply());
-        $this->assertStringContainsString('Os gastos subiram 400%', $this->reply());
+        $this->assertStringContainsString('Relatório semanal — Loja Centro', WhatsAppClient::$sent[0]['body']);
+        $this->assertStringContainsString('Os gastos subiram 400%', WhatsAppClient::$sent[0]['body']);
+        $this->assertSame(2, ReportRun::withoutGlobalScopes()->where('status', 'enviado')->where('channel', 'whatsapp')->count());
+        $this->assertStringContainsString('Fulano (CPF)', implode("\n", array_column(WhatsAppClient::$sent, 'body')));
         $this->send('relatório');
         $this->assertStringContainsString('Resumo por entidade', $this->reply());
     }
@@ -384,35 +386,39 @@ class ControleDeGastosTest extends TestCase
         [$a, $u, $loja, $cpf] = $this->reportScenario();
         $this->inAccount($a, fn () => ReportPreference::query()->first()->update(['via_email' => false, 'company_ids' => [$loja->id]]));
 
-        // modelo aprovado configurado: fora da janela de 24 h vai o modelo (com os números da entidade)
+        // 1.1.15: nada sai por iniciativa do sistema (nem com modelo aprovado) — o relatório aguarda a 1ª pergunta do cliente
         config(['services.whatsapp.report_template' => 'relatorio_pronto']);
         $this->travelTo(Carbon::parse('2026-11-23 07:40:00'));
         WhatsAppClient::$sent = [];
         $this->ctx()->runAsSystem(fn () => app(ReportDispatcher::class)->run('semanal'));
-        $this->assertCount(1, WhatsAppClient::$sent);
-        $this->assertSame('template', WhatsAppClient::$sent[0]['type']);
-        $this->assertStringContainsString('Loja Centro', WhatsAppClient::$sent[0]['body']);
-        $this->assertStringContainsString(Money::brl(50000), WhatsAppClient::$sent[0]['body']);
+        $this->assertSame([], WhatsAppClient::$sent);
+        $this->assertSame('aguardando', ReportRun::withoutGlobalScopes()->sole()->status);
 
-        // conversa aberta (mensagem nas últimas 24 h): mensal vai como texto completo, no dia 1º
+        // relatório de período já passado não é entregue atrasado
         $this->travelTo(Carbon::parse('2026-12-01 07:00:00'));
         $this->send('oi');
+        $this->assertStringNotContainsString('Relatório semanal', implode("\n", array_column(WhatsAppClient::$sent, 'body')));
+        $this->ctx()->runAsSystem(fn () => app(ReportDispatcher::class)->run('mensal'));
         WhatsAppClient::$sent = [];
         $this->travelTo(Carbon::parse('2026-12-01 07:40:00'));
-        $this->ctx()->runAsSystem(fn () => app(ReportDispatcher::class)->run('mensal'));
-        $this->assertCount(1, WhatsAppClient::$sent);
-        $this->assertSame('text', WhatsAppClient::$sent[0]['type']);
-        $this->assertStringContainsString('Relatório mensal — Loja Centro', WhatsAppClient::$sent[0]['body']);
-        $this->assertStringContainsString('novembro', mb_strtolower(WhatsAppClient::$sent[0]['body']));
+        $this->send('qual meu saldo?');
+        $bodies = array_column(WhatsAppClient::$sent, 'body');
+        $this->assertCount(2, $bodies);   // a resposta + o relatório mensal
+        $this->assertSame('text', WhatsAppClient::$sent[1]['type']);
+        $this->assertStringContainsString('Relatório mensal — Loja Centro', $bodies[1]);
+        $this->assertStringContainsString('novembro', mb_strtolower($bodies[1]));
+        $this->assertSame('expirado', ReportRun::withoutGlobalScopes()->where('kind', 'semanal')->sole()->status);
+        $this->send('qual meu saldo?');
+        $this->assertCount(3, WhatsAppClient::$sent);   // não repete
 
         // lotes: limite por execução, o restante sai na seguinte
         $this->inAccount($a, fn () => ReportPreference::query()->first()->update(['via_email' => true, 'company_ids' => null]));
         $this->travelTo(Carbon::parse('2026-11-30 07:40:00'));
         $r = $this->ctx()->runAsSystem(fn () => app(ReportDispatcher::class)->run('semanal', null, 1));
-        $this->assertSame(1, $r['enviados'] + $r['ignorados']);
+        $this->assertSame(1, $r['enviados'] + $r['ignorados'] + $r['aguardando']);
         $this->assertSame(3, $r['pendentes']);
         $r = $this->ctx()->runAsSystem(fn () => app(ReportDispatcher::class)->run('semanal'));
-        $this->assertSame(3, $r['enviados'] + $r['ignorados']);
+        $this->assertSame(3, $r['enviados'] + $r['ignorados'] + $r['aguardando']);
 
         // envio que falhou é tentado de novo na execução seguinte; o que foi enviado não se repete
         $this->travelTo(Carbon::parse('2026-12-14 07:40:00'));

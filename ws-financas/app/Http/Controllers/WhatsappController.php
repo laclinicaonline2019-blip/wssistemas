@@ -10,6 +10,7 @@ use App\Models\Company;
 use App\Models\Membership;
 use App\Models\UsageCounter;
 use App\Models\WhatsappContact;
+use App\Models\WhatsappContactPref;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -32,6 +33,7 @@ class WhatsappController extends Controller
             'usage' => UsageCounter::current($account->id),
             'plan' => $account->plan(),
             'centers' => CostCenter::query()->with('company')->where('active', true)->orderBy('name')->get(),
+            'renewalOff' => WhatsappContactPref::query()->where('renewal_reminders', false)->pluck('whatsapp_contact_id')->all(),
         ]);
     }
 
@@ -74,8 +76,13 @@ class WhatsappController extends Controller
     {
         $d = $this->validated($request, false);
         $contact->update($d + ['active' => $request->boolean('active')]);
+        $renewal = null;
+        if ($request->has('renewal_reminders')) {   // 1.1.15: autorização para os lembretes de renovação da assinatura
+            $renewal = $request->boolean('renewal_reminders');
+            WhatsappContactPref::query()->updateOrCreate(['whatsapp_contact_id' => $contact->id], ['renewal_reminders' => $renewal]);
+        }
         $this->audit->log('whatsapp.editar', $contact, ['final' => $contact->phone_last4, 'aprovacao' => $contact->requires_approval, 'limite' => $contact->approval_limit_cents,
-            'empresas' => $contact->company_ids ?? 'todas', 'centros' => $contact->cost_center_ids ?? 'todos']);
+            'empresas' => $contact->company_ids ?? 'todas', 'centros' => $contact->cost_center_ids ?? 'todos'] + ($renewal === null ? [] : ['lembrete_renovacao' => $renewal]));
 
         return back()->with('ok', 'Número atualizado.');
     }

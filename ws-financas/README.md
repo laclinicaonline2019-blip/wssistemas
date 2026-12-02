@@ -38,11 +38,25 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.14 1.1.1   # → dist/ws-financas-1.1.14.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.15 1.1.1   # → dist/ws-financas-1.1.15.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## 1.1.15 (lembretes de renovação + fim das mensagens espontâneas)
+- **Proteção central**: o WhatsApp só envia resposta ao número que escreveu, ou o lembrete de renovação. Qualquer outro disparo é bloqueado e registrado.
+- **Avisos do dia**: alertas do Planejamento, contas a pagar do dia e relatórios automáticos não são mais disparados pelo sistema. Seguem junto com a resposta à **primeira pergunta ou ao primeiro lançamento do dia**, uma única vez, para quem aceitou, e continuam visíveis no painel. Relatórios por e-mail seguem como antes.
+- **Lembretes de renovação da assinatura** (30, 15, 2 e 1 dia antes, a partir das 9h no fuso do cliente):
+  - só se a renovação não estiver confirmada;
+  - consulta ao Asaas antes de cada envio, sem criar cobrança;
+  - cancelamento automático ao confirmar o pagamento;
+  - sem duplicidade e sem retroativos;
+  - só para o titular, que pode desativar;
+  - texto na janela de 24 h, senão o modelo de utilidade aprovado na Meta.
+- Configuração e histórico em **Proprietário → Lembretes de renovação**.
+- Migração **aditiva** (tabela `whatsapp_contact_prefs`). Planos, preços, credenciais e integrações intocados.
+- Relatório, regras, testes e roteiro: [docs/RELATORIO-1.1.15.md](docs/RELATORIO-1.1.15.md).
 
 ## 1.1.14 (corretiva — falhas da homologação real pelo WhatsApp)
 Somente correções; nenhuma funcionalidade nova, nenhuma migração, nenhum dado antigo alterado, planos/preços/credenciais intocados.

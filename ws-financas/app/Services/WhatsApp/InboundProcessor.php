@@ -33,7 +33,8 @@ class InboundProcessor
     {
         $t0 = microtime(true);
         $this->current = null;
-        $out = $this->handle($msg);
+        // 1.1.15: só este número pode receber mensagens enquanto a mensagem dele é processada (proteção central)
+        $out = WhatsAppClient::replying((string) ($msg['from'] ?? ''), fn () => $this->handle($msg));
         $log = $this->current;
         WebhookDiagnostics::info('mensagem', ['mensagem' => WebhookDiagnostics::ref($msg['wamid'] ?? null), 'tipo' => $msg['type'] ?? null,
             'resultado' => $log?->status ?? 'duplicada', 'intencao' => $log?->intent, 'cliente' => $log?->account_id, 'lancamento' => (bool) $log?->entry_id,
@@ -157,7 +158,26 @@ class InboundProcessor
         // 1.1.10: por que a IA foi (ou não) usada nesta mensagem — visível no diagnóstico do painel, sem conteúdo
         WebhookDiagnostics::info('ia', ['mensagem' => WebhookDiagnostics::ref($msg['wamid'] ?? null), 'usada' => (bool) $result['used_ai'], 'motivo' => $result['ai_reason'] ?? null]);
 
-        return $this->reply($msg['from'], $account->id, $result['reply']);
+        $out = $this->reply($msg['from'], $account->id, $result['reply']);
+        // 1.1.15: avisos do dia (alertas, contas a pagar do dia, relatórios) seguem junto com a resposta à primeira
+        // pergunta ou lançamento do dia — nunca como mensagem espontânea
+        if (DailyDigest::eligible($result)) {
+            try {
+                $this->ctx->runFor($account->id, function () use ($account, $contact, $msg) {
+                    foreach (app(DailyDigest::class)->collect($account, $contact, CarbonImmutable::now()) as $item) {
+                        $ok = true;
+                        foreach (self::split($item['text']) as $part) {
+                            $ok = $this->sendOne($msg['from'], $account->id, $part, 'avisos_do_dia') !== null && $ok;
+                        }
+                        ($item['done'])($ok);
+                    }
+                }, null, 'system');   // as permissões do número são conferidas no próprio DailyDigest (Alerts::isRecipient)
+            } catch (\Throwable $e) {
+                report($e);   // os avisos nunca atrapalham a resposta; ficam para a próxima interação
+            }
+        }
+
+        return $out;
     }
 
     /** Número ligado a um usuário herda o papel e as empresas dele; número avulso lança nas empresas autorizadas para ele (todas, se não limitado). */
@@ -215,18 +235,18 @@ class InboundProcessor
         return $n > 1 ? array_map(fn ($p, $i) => $p."\n(".($i + 1).'/'.$n.')', $parts, array_keys($parts)) : $parts;
     }
 
-    private function sendOne(string $to, ?string $accountId, string $text): ?string
+    private function sendOne(string $to, ?string $accountId, string $text, ?string $intent = null): ?string
     {
         $id = $this->wa->sendText($to, $text);
         $r = $this->wa->lastResult ?? [];
         $ctx = ['resultado' => $id ? 'aceita' : 'falhou', 'modo' => $this->wa->mock() ? 'mock' : 'cloud', 'http' => $r['http'] ?? null]
             + array_filter(['codigo' => $r['codigo'] ?? null, 'subcodigo' => $r['subcodigo'] ?? null, 'titulo' => $id ? null : ($r['titulo'] ?? ($r['erro'] ?? null))]);
         $id ? WebhookDiagnostics::info('resposta', $ctx) : WebhookDiagnostics::error('resposta', $ctx);
-        WhatsappMessage::query()->create(['account_id' => $accountId, 'direction' => 'out', 'wamid' => $id, 'phone_hash' => WhatsappContact::hashPhone($to), 'body' => $text, 'status' => $id ? 'sent' : 'failed']);
+        WhatsappMessage::query()->create(['account_id' => $accountId, 'direction' => 'out', 'wamid' => $id, 'phone_hash' => WhatsappContact::hashPhone($to), 'body' => $text, 'intent' => $intent, 'status' => $id ? 'sent' : 'failed']);
         if ($accountId) {
             UsageCounter::bump($accountId, ['whatsapp_out' => 1]);
         }
 
-        return $text;
+        return $id ? $text : null;
     }
 }

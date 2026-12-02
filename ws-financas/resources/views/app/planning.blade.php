@@ -112,13 +112,13 @@
             <label><input type="hidden" name="{{ $k }}" value="0"><input type="checkbox" name="{{ $k }}" value="1" @checked($pr[$k] ?? false)> {{ $l }}</label>
           @endforeach</div>
         <div class="field"><label>Avisar contas com quantos dias de antecedência</label><input name="due_days" type="number" min="0" max="30" value="{{ $pr['due_days'] }}"></div>
-        <div class="field"><label>Horário dos lembretes</label><select name="notify_hour">@for ($h = 0; $h < 24; $h++)<option value="{{ $h }}" @selected((int) $pr['notify_hour'] === $h)>{{ sprintf('%02d:00', $h) }}</option>@endfor</select></div>
+        <input type="hidden" name="notify_hour" value="{{ (int) $pr['notify_hour'] }}">
         <div class="field"><label>Frequência</label><select name="frequency"><option value="diario" @selected($pr['frequency'] === 'diario')>Diária</option><option value="semanal" @selected($pr['frequency'] === 'semanal')>Semanal (segunda-feira)</option></select></div>
         <div class="field"><label>Níveis padrão dos avisos de orçamento (%)</label><input name="alert_levels" value="{{ implode(',', $pr['alert_levels']) }}"></div>
       </div></fieldset>
       @if ($canEdit)<div class="formacts"><button class="btn primary" type="submit">Salvar preferências</button></div>@endif
     </form>
-    <p class="small muted">Um mesmo aviso nunca é repetido. Fora da janela de 24 horas do WhatsApp, a Meta exige modelo aprovado: sem modelo configurado, o aviso fica registrado no histórico como "ignorado" e pode ser visto aqui. Desativar um recurso não apaga o histórico.</p>
+    <p class="small muted">Os avisos não são disparados por iniciativa do sistema: chegam pelo WhatsApp junto com a resposta à <b>primeira pergunta ou ao primeiro lançamento do dia</b>, para os números que aceitam lembretes, e continuam sempre visíveis aqui no painel. Um mesmo aviso nunca é repetido. Desativar um recurso não apaga o histórico.</p>
   </div>
 
   <div class="card"><h3 class="mt0">📜 Histórico de notificações</h3>

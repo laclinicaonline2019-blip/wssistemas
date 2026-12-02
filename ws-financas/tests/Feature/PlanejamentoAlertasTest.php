@@ -30,7 +30,8 @@ class PlanejamentoAlertasTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        config(['services.whatsapp.alert_template' => '', 'wsf.ai.mode' => 'off']);
+        config(['services.whatsapp.alert_template' => '', 'wsf.ai.mode' => 'off', 'services.whatsapp.app_secret' => 'segredo-de-teste']);
+        \Illuminate\Support\Facades\Cache::flush();
         $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
     }
 
@@ -55,17 +56,34 @@ class PlanejamentoAlertasTest extends TestCase
         $this->inAccount($a, fn () => WhatsappMessage::query()->create(['account_id' => $a->id, 'direction' => 'in', 'phone_hash' => $contact->phone_hash, 'body' => 'oi', 'intent' => 'outro', 'status' => 'received']));
     }
 
+    /** Mensagem do cliente pelo webhook (o processamento é síncrono nos testes). */
+    private function send(string $text): void
+    {
+        $m = ['id' => 'wamid.'.uniqid('', true), 'from' => self::PHONE, 'type' => 'text', 'text' => ['body' => $text]];
+        $body = json_encode(['object' => 'whatsapp_business_account', 'entry' => [['changes' => [['value' => ['messages' => [$m]]]]]]]);
+        $this->call('POST', '/webhooks/whatsapp', [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_HUB_SIGNATURE_256' => 'sha256='.hash_hmac('sha256', $body, 'segredo-de-teste')], $body)->assertOk();
+    }
+
+    private function bodies(): string
+    {
+        return implode("\n", array_column(WhatsAppClient::$sent, 'body'));
+    }
+
     public function test_sem_preferencias_nada_e_enviado(): void
     {
         [$a, , $c] = $this->client();
         $this->bill($a, $c, '2026-12-13', 25000);
         $r = app(Alerts::class)->run(CarbonImmutable::now());
         $this->assertSame(0, $r['enviados']);
+        $this->assertSame(0, $r['aguardando']);
         $this->assertSame([], WhatsAppClient::$sent);
+        $this->send('qual meu saldo?');
+        $this->assertStringNotContainsString('Avisos do dia', $this->bodies());
         $this->assertSame(0, NotificationLog::withoutGlobalScopes()->count());
     }
 
-    public function test_lembrete_de_vencimento_e_atrasadas_na_janela_sem_repeticao(): void
+    /** 1.1.15: o agendamento NÃO dispara mais nada; os avisos seguem junto com a resposta à primeira pergunta do dia, sem repetição. */
+    public function test_alertas_so_seguem_com_a_resposta_a_primeira_pergunta_sem_repeticao(): void
     {
         [$a, , $c, $contact] = $this->client();
         $this->bill($a, $c, '2026-12-13', 25000, 'Energia');
@@ -75,73 +93,75 @@ class PlanejamentoAlertasTest extends TestCase
         $this->inWindow($a, $contact);
 
         $r = app(Alerts::class)->run(CarbonImmutable::now());
-        $this->assertSame(3, $r['enviados']);
-        $all = implode("\n", array_column(WhatsAppClient::$sent, 'body'));
+        $this->assertSame(0, $r['enviados']);
+        $this->assertSame(3, $r['aguardando']);
+        $this->assertSame([], WhatsAppClient::$sent);   // nenhuma mensagem espontânea
+        $this->assertSame(0, NotificationLog::withoutGlobalScopes()->count());
+
+        $this->send('qual meu saldo?');
+        $all = $this->bodies();
+        $this->assertStringContainsString('Avisos do dia', $all);
         $this->assertStringContainsString('vencem em 13/12', $all);
         $this->assertStringContainsString('R$ 530,00', $all);   // outubro 250 + novembro 280 — não somem
-        $this->assertSame(3, NotificationLog::withoutGlobalScopes()->where('status', 'enviado')->count());
+        $this->assertSame(3, NotificationLog::withoutGlobalScopes()->where('status', 'enviado')->where('channel', 'resumo')->count());
 
-        // nova execução no mesmo dia: nada repetido
-        $before = count(WhatsAppClient::$sent);
-        $r = app(Alerts::class)->run(CarbonImmutable::now()->addHour());
-        $this->assertSame(0, $r['enviados']);
-        $this->assertSame($before, count(WhatsAppClient::$sent));
+        // segunda pergunta no mesmo dia: só a resposta, sem repetir os avisos
+        WhatsAppClient::$sent = [];
+        $this->send('qual meu saldo?');
+        $this->assertNotEmpty(WhatsAppClient::$sent);
+        $this->assertStringNotContainsString('Avisos do dia', $this->bodies());
     }
 
-    public function test_respeita_horario_e_opt_in(): void
+    public function test_saudacao_e_ajuda_nao_disparam_e_opt_in_e_respeitado(): void
     {
         [$a, , $c] = $this->client(optIn: false);
         $this->bill($a, $c, '2026-12-01', 10000);
-        $this->inAccount($a, fn () => CompanySetting::savePlanning($c->id, ['overdue_alerts' => true, 'notify_hour' => 8]));
-        $this->assertSame(0, app(Alerts::class)->run(CarbonImmutable::parse('2026-12-10 09:00'))['enviados']);   // sem opt-in
+        $this->inAccount($a, fn () => CompanySetting::savePlanning($c->id, ['overdue_alerts' => true]));
+        $this->send('qual meu saldo?');
+        $this->assertStringNotContainsString('Avisos do dia', $this->bodies());   // sem "Aceita lembretes"
 
         WhatsappContact::withoutGlobalScopes()->update(['reminders_opt_in' => true]);
-        $this->assertSame(0, app(Alerts::class)->run(CarbonImmutable::parse('2026-12-10 07:00'))['enviados']);   // antes do horário
-        $this->assertSame(0, NotificationLog::withoutGlobalScopes()->count());
+        WhatsAppClient::$sent = [];
+        $this->send('ajuda');
+        $this->assertStringNotContainsString('Avisos do dia', $this->bodies());   // ajuda não é pergunta financeira
+        $this->send('100 almoço');
+        $this->assertStringContainsString('Avisos do dia', $this->bodies());     // primeiro lançamento do dia
     }
 
-    public function test_fora_da_janela_sem_modelo_fica_ignorado_com_modelo_envia(): void
+    public function test_contas_a_pagar_do_dia_seguem_com_o_primeiro_lancamento(): void
     {
         [$a, , $c] = $this->client();
-        $this->bill($a, $c, '2026-12-01', 10000);
-        $this->inAccount($a, fn () => CompanySetting::savePlanning($c->id, ['overdue_alerts' => true]));
-
-        $r = app(Alerts::class)->run(CarbonImmutable::now());
-        $this->assertSame(1, $r['ignorados']);
+        $this->bill($a, $c, '2026-12-10', 15000, 'Internet');
+        $this->assertSame(0, app(\App\Services\Reminders::class)->send());
         $this->assertSame([], WhatsAppClient::$sent);
-        $log = NotificationLog::withoutGlobalScopes()->first();
-        $this->assertSame('ignorado', $log->status);
-        $this->assertStringContainsString('sem modelo', $log->error);
-
-        // no dia seguinte, com modelo aprovado configurado
-        config(['services.whatsapp.alert_template' => 'alerta_financeiro']);
-        $r = app(Alerts::class)->run(CarbonImmutable::parse('2026-12-11 10:00'));
-        $this->assertSame(1, $r['enviados']);
-        $this->assertStringContainsString('[modelo alerta_financeiro]', end(WhatsAppClient::$sent)['body']);
+        $this->send('50 padaria');
+        $this->assertStringContainsString('Contas a pagar hoje', $this->bodies());
+        $this->assertStringContainsString('Internet', $this->bodies());
     }
 
-    public function test_falha_tenta_de_novo_ate_3_vezes(): void
+    public function test_falha_no_envio_tenta_de_novo_na_proxima_interacao_ate_3_vezes(): void
     {
         [$a, , $c, $contact] = $this->client();
         $this->bill($a, $c, '2026-12-01', 10000);
         $this->inAccount($a, fn () => CompanySetting::savePlanning($c->id, ['overdue_alerts' => true]));
-        $this->inWindow($a, $contact);
         $this->app->instance(WhatsAppClient::class, new class extends WhatsAppClient {
-            public function sendText(string $to, string $text): ?string
+            public function sendText(string $to, string $text, string $purpose = self::PURPOSE_REPLY): ?string
             {
-                $this->lastResult = ['erro' => 'sem_conexao'];
+                if (str_contains($text, 'Avisos do dia')) {
+                    $this->lastResult = ['erro' => 'sem_conexao'];
 
-                return null;
+                    return null;
+                }
+
+                return parent::sendText($to, $text, $purpose);
             }
         });
-        $this->app->forgetInstance(Alerts::class);
         for ($i = 0; $i < 5; $i++) {
-            app(Alerts::class)->run(CarbonImmutable::now()->addMinutes($i));
+            $this->send('qual meu saldo?');
         }
         $log = NotificationLog::withoutGlobalScopes()->first();
         $this->assertSame('falha', $log->status);
         $this->assertSame(3, $log->attempts);
-        $this->assertSame('sem_conexao', $log->error);
     }
 
     public function test_tela_planejamento_orcamento_metas_preferencias(): void

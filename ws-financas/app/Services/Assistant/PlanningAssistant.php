@@ -789,7 +789,7 @@ trait PlanningAssistant
         $proactive = $on && array_intersect($keys, ['due_reminders', 'overdue_alerts', 'debt_summary', 'receivable_alerts', 'risk_alerts', 'goal_alerts']);
 
         return $this->out(($on ? '✅ Ativado' : '⏸️ Desativado').' em '.$company->name.': '.implode(', ', array_map(fn ($k) => $names[$k] ?? $k, $keys)).'.'
-            .($proactive ? "\nOs avisos automáticos saem às ".sprintf('%02d', $new['notify_hour']).'h pelo WhatsApp (modelo aprovado pela Meta) para números que aceitaram receber lembretes. Ajuste horário e frequência no painel, em Planejamento.' : '')
+            .($proactive ? "\nOs avisos chegam junto com a resposta à sua primeira pergunta ou ao primeiro lançamento do dia (para números que aceitaram receber lembretes) e ficam sempre no painel, em Planejamento." : '')
             ."\nNada do seu histórico foi apagado.", 'preferencia');
     }
 

@@ -106,13 +106,18 @@ Artisan::command('wsf:audit:anchor', function (TenantContext $ctx) {
 
 Artisan::command('wsf:reminders', function (Reminders $reminders, TenantContext $ctx) {
     $n = $ctx->runAsSystem(fn () => $reminders->send());
-    $this->info($n.' lembretes enviados.');
-})->purpose('Lembretes de contas do dia no WhatsApp (somente com modelo aprovado e opt-in)');
+    $this->info($n.' lembretes enviados (1.1.15: as contas do dia seguem com a resposta à 1ª pergunta/lançamento do cliente).');
+})->purpose('Lembretes de contas do dia — desde a 1.1.15 não envia: seguem com a resposta à 1ª pergunta do dia');
 
 Artisan::command('wsf:alertas', function (\App\Services\Planning\Alerts $alerts) {
     $r = $alerts->run();
     $this->info('Alertas: '.json_encode($r, JSON_UNESCAPED_UNICODE));
 })->purpose('Alertas e lembretes opcionais do planejamento (vencimentos, atrasos, dívidas, risco, metas, limites) — sem repetição');
+
+Artisan::command('wsf:renovacao {--conta= : só esta conta (id)}', function (\App\Services\Billing\RenewalReminders $renewals, TenantContext $ctx) {
+    $r = $ctx->runAsSystem(fn () => $renewals->run(null, $this->option('conta') ?: null));
+    $this->info('Lembretes de renovação: '.json_encode($r, JSON_UNESCAPED_UNICODE));
+})->purpose('Lembretes de renovação da assinatura pelo WhatsApp (30/15/2/1 dias, configurável) — única mensagem espontânea permitida');
 
 Artisan::command('wsf:reports {tipo : semanal ou mensal} {--data= : data de referência AAAA-MM-DD (padrão: hoje)}', function (ReportDispatcher $reports, TenantContext $ctx) {
     $kind = (string) $this->argument('tipo');
@@ -139,9 +144,10 @@ Artisan::command('wsf:preflight', function (Health $health, TenantContext $ctx) 
 Schedule::command('wsf:heartbeat')->everyMinute();
 Schedule::command('queue:work --stop-when-empty --max-time=50')->everyMinute()->withoutOverlapping();
 Schedule::command('wsf:billing:run')->hourly()->withoutOverlapping();
-Schedule::command('wsf:reminders')->dailyAt('08:05');
+// 1.1.15: contas do dia e alertas não são mais disparados — seguem com a resposta à 1ª pergunta/lançamento do dia
+// (os comandos wsf:reminders e wsf:alertas continuam existindo, sem enviar nada).
+Schedule::command('wsf:renovacao')->hourlyAt(7)->withoutOverlapping();
 // 1.1.12: de hora em hora; cada entidade recebe no horário escolhido (padrão 8h) e cada alerta sai uma única vez
-Schedule::command('wsf:alertas')->hourlyAt(12)->withoutOverlapping();
 // relatórios: segunda (semana anterior) e dia 1º (mês anterior); repetições no mesmo dia completam lotes sem duplicar
 foreach (['07:40', '08:40', '10:40', '14:40'] as $t) {
     Schedule::command('wsf:reports semanal')->weeklyOn(1, $t)->withoutOverlapping();

@@ -23,10 +23,11 @@ use Illuminate\Database\QueryException;
  * resumo de dívidas de meses anteriores, valores a receber, risco de saldo insuficiente, renda muito comprometida,
  * metas e limites de orçamento (também para gastos lançados pelo painel).
  *
- * Regras do WhatsApp: mensagem iniciada pela empresa só com MODELO APROVADO pela Meta (WHATSAPP_ALERTA_TEMPLATE), exceto
- * dentro da janela de 24 h desde a última mensagem do cliente (texto livre). Só para números com opt-in de lembretes,
- * sem restrição de centro de custo/aprovação (funcionário não recebe dados da entidade inteira).
- * Sem repetição: chave única por alerta; falhas ficam registradas e são tentadas de novo (até 3 vezes).
+ * 1.1.15: os alertas NÃO são mais disparados por iniciativa do sistema (proteção central contra mensagens espontâneas —
+ * a única exceção são os lembretes de renovação da assinatura). Eles são montados aqui e entregues pelo
+ * WhatsApp\DailyDigest junto com a resposta à primeira pergunta ou lançamento do dia do cliente.
+ * Continuam valendo: só números com opt-in de lembretes, sem restrição de centro de custo/aprovação (funcionário não
+ * recebe dados da entidade inteira); sem repetição (chave única por alerta e número).
  */
 class Alerts
 {
@@ -34,33 +35,21 @@ class Alerts
 
     public function __construct(private readonly WhatsAppClient $wa, private readonly Planner $planner, private readonly TenantContext $ctx) {}
 
-    /** @return array{enviados:int, falhas:int, ignorados:int} */
+    /**
+     * 1.1.15: a rotina agendada não envia nada pelo WhatsApp — os alertas saem com a resposta à primeira interação do dia.
+     * Mantida para compatibilidade (cron antigo): só informa quantos alertas estão esperando o cliente.
+     *
+     * @return array{enviados:int, falhas:int, ignorados:int, aguardando:int}
+     */
     public function run(?CarbonImmutable $now = null): array
     {
         $now ??= CarbonImmutable::now();
-        $stats = ['enviados' => 0, 'falhas' => 0, 'ignorados' => 0];
+        $stats = ['enviados' => 0, 'falhas' => 0, 'ignorados' => 0, 'aguardando' => 0];
         $accounts = CompanySetting::withoutGlobalScopes()->whereNotNull('planning')->pluck('account_id')->unique();
         foreach ($accounts as $accountId) {
-            $account = Account::query()->with('subscription.plan')->find($accountId);
-            if (! $account || ! $account->canWrite() || ! $account->feature('whatsapp')) {
-                continue;
-            }
-            $this->ctx->runFor($accountId, function () use ($accountId, $now, &$stats) {
+            $this->ctx->runFor($accountId, function () use ($now, &$stats) {
                 foreach (Company::query()->where('active', true)->get() as $company) {
-                    $prefs = CompanySetting::planningFor($company->id);
-                    if ((int) $now->format('G') < $prefs['notify_hour'] || ($prefs['frequency'] === 'semanal' && $now->dayOfWeekIso !== 1)) {
-                        continue;
-                    }
-                    $alerts = $this->collect($company, $prefs, $now->startOfDay());
-                    if (! $alerts) {
-                        continue;
-                    }
-                    foreach ($this->recipients($accountId, $company) as $contact) {
-                        foreach ($alerts as $a) {
-                            $r = $this->deliver($company, $contact, $a, $now);
-                            $stats[$r]++;
-                        }
-                    }
+                    $stats['aguardando'] += count($this->collect($company, CompanySetting::planningFor($company->id), $now->startOfDay()));
                 }
             }, null, 'system');
         }
@@ -143,6 +132,12 @@ class Alerts
         return $out;
     }
 
+    /** O número pode receber os avisos desta entidade? (opt-in, validado, vê a entidade inteira) */
+    public function isRecipient(string $accountId, Company $company, WhatsappContact $c): bool
+    {
+        return $c->active && $c->reminders_opt_in && $c->verified_at !== null && $this->recipients($accountId, $company)->contains('id', $c->id);
+    }
+
     /** Números com opt-in que veem a entidade inteira (sem restrição de centro de custo nem aprovação). */
     private function recipients(string $accountId, Company $company)
     {
@@ -162,44 +157,5 @@ class Alerts
 
             return $c->company_ids === null || in_array($company->id, (array) $c->company_ids, true);
         });
-    }
-
-    /** Envia uma vez (com repetição só para falhas, até 3 tentativas). @return 'enviados'|'falhas'|'ignorados' */
-    private function deliver(Company $company, WhatsappContact $c, array $a, CarbonImmutable $now): string
-    {
-        $key = mb_substr($a['key'].':'.$c->id, 0, 160);
-        $log = NotificationLog::query()->where('dedupe_key', $key)->first();
-        if ($log && ($log->status !== 'falha' || $log->attempts >= self::MAX_ATTEMPTS)) {
-            return 'ignorados';
-        }
-        // o mesmo alerta de limite já avisado na resposta a um lançamento não é repetido
-        if (str_starts_with($a['key'], 'orc:') && NotificationLog::query()->where('dedupe_key', $a['key'])->exists()) {
-            return 'ignorados';
-        }
-        if (! $log) {
-            try {
-                $log = NotificationLog::query()->create(['company_id' => $company->id, 'kind' => $a['kind'], 'dedupe_key' => $key, 'channel' => 'whatsapp', 'status' => 'pendente', 'attempts' => 0,
-                    'detail' => mb_substr($a['title'], 0, 250)]);
-            } catch (QueryException) {
-                return 'ignorados';   // outra execução simultânea já registrou
-            }
-        }
-        $window = WhatsappMessage::query()->where('phone_hash', $c->phone_hash)->where('direction', 'in')->where('created_at', '>=', $now->subHours(23))->exists();
-        $template = (string) config('services.whatsapp.alert_template');
-        if (! $window && $template === '') {
-            $log->update(['status' => 'ignorado', 'error' => 'sem modelo aprovado e fora da janela de 24 h']);
-
-            return 'ignorados';
-        }
-        $text = '🔔 '.$a['title']."\n".$a['text'];
-        $id = $window ? $this->wa->sendText($c->phone, $text)
-            : $this->wa->sendTemplate($c->phone, $template, (string) config('services.whatsapp.alert_template_lang', 'pt_BR'), [mb_substr(str_replace("\n", ' ', $a['title'].': '.$a['text']), 0, 900)]);
-        WhatsappMessage::query()->create(['account_id' => $company->account_id, 'direction' => 'out', 'wamid' => $id, 'phone_hash' => $c->phone_hash, 'body' => '[alerta] '.$a['title'],
-            'intent' => 'alerta', 'status' => $id ? 'sent' : 'failed']);
-        UsageCounter::bump($company->account_id, ['whatsapp_out' => 1]);
-        $log->update(['status' => $id ? 'enviado' : 'falha', 'attempts' => $log->attempts + 1, 'sent_at' => $id ? now() : null,
-            'error' => $id ? null : mb_substr((string) ($this->wa->lastResult['titulo'] ?? $this->wa->lastResult['erro'] ?? 'falha no envio'), 0, 250)]);
-
-        return $id ? 'enviados' : 'falhas';
     }
 }

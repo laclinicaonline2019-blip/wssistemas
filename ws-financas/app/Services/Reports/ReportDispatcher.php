@@ -26,20 +26,22 @@ use Illuminate\Support\Facades\Log;
  *  - idempotente: cada envio (empresa + tipo + período + canal) é reservado numa linha única antes de sair —
  *    rodar de novo (cron repetido, reprocessamento) não manda duas vezes;
  *  - em lotes (WSF_RELATORIOS_LOTE por execução); o que sobrar sai na execução seguinte;
- *  - WhatsApp: dentro da janela de 24 h vai o texto completo; fora dela, só com MODELO APROVADO
- *    (WHATSAPP_RELATORIO_TEMPLATE), que convida a responder RELATÓRIO. Sem modelo, o canal é registrado como ignorado.
+ *  - WhatsApp (1.1.15): NÃO é mais disparado por iniciativa do sistema (proteção central contra mensagens espontâneas).
+ *    O relatório fica "aguardando" e segue junto com a resposta à primeira pergunta ou lançamento do cliente no
+ *    período (WhatsApp\DailyDigest). Relatório de um período que já passou sem interação vira "expirado".
+ *  - E-mail: sem mudança.
  */
 class ReportDispatcher
 {
     public function __construct(private readonly PeriodReport $reports, private readonly WhatsAppClient $wa, private readonly MailDelivery $mail, private readonly TenantContext $ctx) {}
 
-    /** @return array{enviados:int, ignorados:int, falhas:int, pendentes:int} */
+    /** @return array{enviados:int, ignorados:int, falhas:int, pendentes:int, aguardando:int} */
     public function run(string $kind, ?CarbonImmutable $today = null, ?int $limit = null): array
     {
         $today ??= CarbonImmutable::today();
         $limit ??= max(1, (int) config('wsf.reports.batch', 200));
         [$from, $to, $key] = PeriodReport::lastPeriod($kind, $today);
-        $stats = ['enviados' => 0, 'ignorados' => 0, 'falhas' => 0, 'pendentes' => 0];
+        $stats = ['enviados' => 0, 'ignorados' => 0, 'falhas' => 0, 'pendentes' => 0, 'aguardando' => 0];
         $column = $kind === 'mensal' ? 'monthly' : 'weekly';
 
         $prefs = ReportPreference::query()->withoutGlobalScopes()->where($column, true)
@@ -69,7 +71,7 @@ class ReportDispatcher
                         $limit--;
                         [$status, $detail] = $this->deliver($account, $pref, $company, $channel, $kind, $from, $to);
                         $run->update(['status' => $status, 'detail' => mb_substr($detail, 0, 190)]);
-                        $stats[match ($status) { 'enviado' => 'enviados', 'ignorado' => 'ignorados', default => 'falhas' }]++;
+                        $stats[match ($status) { 'enviado' => 'enviados', 'ignorado' => 'ignorados', 'aguardando' => 'aguardando', default => 'falhas' }]++;
                     }
                 }
             }, null, 'system');
@@ -128,29 +130,44 @@ class ReportDispatcher
         if (! $account->feature('whatsapp')) {
             return ['ignorado', 'plano sem WhatsApp'];
         }
-        $contact = $this->contact($pref);
-        if (! $contact) {
+        if (! $this->contact($pref)) {
             return ['ignorado', 'nenhum número validado para receber'];
         }
-        // janela de 24 h aberta (a pessoa escreveu nas últimas 24 h): texto livre, sem custo de modelo
-        $open = WhatsappMessage::query()->withoutGlobalScopes()->where('phone_hash', $contact->phone_hash)->where('direction', 'in')->where('created_at', '>=', now()->subHours(23))->exists();
-        if ($open) {
-            $id = $this->wa->sendText($contact->phone, $text);
-            $body = $text;
-        } else {
-            $template = (string) config('services.whatsapp.report_template');
-            if ($template === '') {
-                return ['ignorado', 'fora da janela de 24 h e sem modelo aprovado (WHATSAPP_RELATORIO_TEMPLATE)'];
-            }
-            $params = [$kind === 'mensal' ? 'mensal' : 'semanal', $company->name, Money::brl($facts['despesas']), Money::brl($facts['saldo'])];
-            $id = $this->wa->sendTemplate($contact->phone, $template, (string) config('services.whatsapp.report_template_lang', 'pt_BR'), $params);
-            $body = '[relatório '.$kind.'] '.$company->name;
-        }
-        WhatsappMessage::query()->create(['account_id' => $account->id, 'direction' => 'out', 'wamid' => $id, 'phone_hash' => $contact->phone_hash, 'body' => $body,
-            'intent' => 'relatorio', 'status' => $id ? 'sent' : 'failed']);
-        UsageCounter::bump($account->id, ['whatsapp_out' => 1]);
 
-        return $id ? ['enviado', $open ? 'whatsapp (texto)' : 'whatsapp (modelo)'] : ['falhou', 'WhatsApp recusou o envio'];
+        // 1.1.15: sem disparo espontâneo — sai com a resposta à próxima pergunta/lançamento do cliente
+        return ['aguardando', 'entregue junto com a resposta à primeira pergunta ou lançamento do cliente'];
+    }
+
+    /**
+     * 1.1.15 — relatórios que esperam este número (chamado dentro da conversa aberta pelo cliente).
+     *
+     * @return list<array{0:ReportRun, 1:string}>
+     */
+    public function pendingFor(WhatsappContact $contact, CarbonImmutable $today): array
+    {
+        $pref = ReportPreference::query()->first();
+        if (! $pref || ! $pref->via_whatsapp || $this->contact($pref)?->id !== $contact->id) {
+            return [];
+        }
+        $account = Account::query()->find($pref->account_id);
+        $out = [];
+        foreach (ReportRun::query()->where('channel', 'whatsapp')->where('status', 'aguardando')->orderBy('created_at')->get() as $run) {
+            [$from, $to, $key] = PeriodReport::lastPeriod($run->kind, $today);
+            $company = Company::query()->find($run->company_id);
+            if ($run->period_key !== $key || ! $company || ! $account) {
+                $run->update(['status' => 'expirado', 'detail' => 'o cliente não conversou no período do relatório']);
+
+                continue;
+            }
+            try {
+                $facts = $this->reports->facts($company, $run->kind, $from, $to);
+                $out[] = [$run, $this->reports->render($facts, $this->reports->polish($account->id, $facts, $this->reports->insights($facts)))];
+            } catch (\Throwable $e) {
+                Log::warning('Relatório não montado para a conversa', ['empresa' => $company->id, 'erro' => class_basename($e)]);
+            }
+        }
+
+        return $out;
     }
 
     /** Número escolhido ou, se não houver, o número validado de um administrador da conta. */

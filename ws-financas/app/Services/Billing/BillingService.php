@@ -179,6 +179,7 @@ class BillingService
     private function markPaid(Subscription $sub, Invoice $invoice, ?string $userId = null): void
     {
         $from = $sub->status;
+        $oldEnd = $sub->current_period_end?->toDateString();
         $base = CarbonImmutable::parse($invoice->due_date);
         $end = $sub->cycle === 'yearly' ? $base->addYear() : $base->addMonthNoOverflow();
         $sub->update(['status' => 'active', 'past_due_since' => null, 'trial_ends_at' => null,
@@ -188,6 +189,12 @@ class BillingService
             $account->update(['status' => 'active', 'status_reason' => null]);
         }
         $this->event($account, 'pagamento_confirmado', $from, 'active', ['fatura' => $invoice->id, 'valor' => Money::brl($invoice->amount_cents)], $userId);
+        try {
+            // 1.1.15: renovação confirmada → os lembretes que ainda não saíram para este vencimento são cancelados na hora
+            app(RenewalReminders::class)->cancelRemaining($sub, [CarbonImmutable::parse($invoice->due_date)->toDateString(), $oldEnd]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
         if ($sub->gateway === 'mock') {
             $this->createLocalInvoice($sub, $end->toDateString());
         }
