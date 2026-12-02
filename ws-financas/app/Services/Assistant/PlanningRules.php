@@ -103,7 +103,8 @@ final class PlanningRules
             || ($category && preg_match('/^[a-z ]{3,30} (so|ate|no maximo|maximo) (r\$ ?)?\d/u', $n))
             || preg_match('/\b(limite|orcamento|teto)\b( (geral|total|mensal|de gastos?|das despesas))?( (do|deste|para o|pro|neste) mes)?( (geral|total))? (e|sera|vai ser|fica|ficara|seja|=)\s*(de )?(r\$ ?)?\d/u', $n)
         ) && ! preg_match('/\b(economiz\w*|guardar|juntar|poupar)\b/u', $n)) {
-            return ['intent' => 'orcamento_definir', 'category' => $category, 'general' => ! $category, 'amount_cents' => $amount, 'month_only' => $this->monthOnly($n)];
+            return ['intent' => 'orcamento_definir', 'category' => $category, 'general' => ! $category, 'amount_cents' => $amount, 'month_only' => $this->monthOnly($n),
+                'budget_month' => $this->budgetMonth($n, $today)];
         }
         if (preg_match('/\b(meus limites|meu limite|meus orcamentos|meu orcamento|limite de|limites|orcamento)\b/u', $n) && ! $amount) {
             return ['intent' => 'orcamento_consulta', 'category' => $category, 'amount_cents' => null];
@@ -235,10 +236,43 @@ final class PlanningRules
         return null;
     }
 
-    private function monthOnly(string $n): bool
+    /**
+     * 1.1.14 — alcance da alteração do limite: true = só um mês ("só este mês", "somente para dezembro", "apenas em
+     * dezembro", "este mês"); false = recorrente ("todo mês", "mensalmente", "por mês", "a partir de agora");
+     * null = não disse (o assistente decide ou pergunta). "somente/só/apenas" + mês prevalece sobre o nome "limite mensal".
+     */
+    private function monthOnly(string $n): ?bool
     {
-        return (bool) preg_match('/\b(este|esse|neste|nesse|so este|so esse|so neste|deste|desse) mes\b|\bso (em|de|para|pra) ('.$this->monthsRe().')\b/u', $n)
-            && ! preg_match('/\b(por mes|todo mes|todos os meses|mensal\w*|cada mes|ao mes|a partir)\b/u', $n);
+        $months = $this->monthsRe();
+        $only = '(so|somente|apenas|exclusivamente|unicamente)';
+        if (preg_match('/\b'.$only.'\s+((no|o|para o|pro|neste|nesse|este|esse|em|de|para|pra|durante|mes de|no mes de|para o mes de|pro mes de)\s+)*('.$months.'|(este|esse|neste|nesse|deste|desse) mes)\b/u', $n)
+            || preg_match('/\b('.$months.'|(este|esse|neste|nesse) mes)\s+'.$only.'\b/u', $n)) {
+            return true;
+        }
+        $recurring = (bool) preg_match('/\b(por mes|todo mes|todos os meses|mensal|mensalmente|cada mes|ao mes|a partir (de agora|de hoje|deste mes|do proximo mes)|daqui (pra|para) frente|sempre|recorrente|permanente)\b/u', $n);
+        $thisMonth = (bool) preg_match('/\b(este|esse|neste|nesse|deste|desse) mes\b|\b(em|para|pra|de) ('.$months.')\b/u', $n);
+        if ($recurring && ! $thisMonth) {
+            return false;
+        }
+        if ($thisMonth && ! $recurring) {
+            return true;
+        }
+
+        return null;   // não disse — ou disse as duas coisas
+    }
+
+    /** Mês citado para um limite só de um mês ("somente para janeiro" → 2027-01 em dezembro de 2026). */
+    public function budgetMonth(string $n, CarbonImmutable $today): string
+    {
+        foreach (Months::NAMES as $i => $name) {
+            if (preg_match('/\b'.Str::ascii($name).'\b/u', $n)) {
+                $d = CarbonImmutable::create((int) $today->format('Y'), $i + 1, 1);
+
+                return ($d->format('Y-m') < $today->format('Y-m') ? $d->addYear() : $d)->format('Y-m');
+            }
+        }
+
+        return $today->format('Y-m');
     }
 
     private function monthsRe(): string

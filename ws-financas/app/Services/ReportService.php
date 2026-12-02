@@ -25,7 +25,8 @@ class ReportService
             $r = $rows->where('competence', $m);
             $in = (int) $r->where('type', 'receita')->sum('total');
             $out = (int) $r->where('type', 'despesa')->sum('total');
-            $series[] = ['mes' => $m, 'entradas' => $in / 100, 'saidas' => $out / 100, 'pago' => (int) $r->where('type', 'despesa')->where('paid', true)->sum('total') / 100, 'saldo' => ($in - $out) / 100];
+            // 'pago' (1.1.14): regime de caixa — o que saiu no mês, inclusive contas de outros meses quitadas nele
+            $series[] = ['mes' => $m, 'entradas' => $in / 100, 'saidas' => $out / 100, 'pago' => (int) Entry::query()->whereIn('company_id', $ids)->paidInMonth($m)->sum('amount_cents') / 100, 'saldo' => ($in - $out) / 100];
         }
 
         $banks = BankAccount::query()->whereIn('company_id', $ids)->where('active', true)->with('company')->orderBy('name')->get()->map(function ($b) {

@@ -45,6 +45,8 @@ class MessageInterpreter
         if ($n === '') {
             return $r;
         }
+        // 1.1.14: mensagem com forma de pergunta — nunca vira lançamento sem confirmação (nem pela IA)
+        $r['query_like'] = str_ends_with($original, '?') || (bool) preg_match('/^(e\s+)?(quanto|quantos|quantas|qual|quais|quando|onde|como|o que|oque|sera que|por que|porque)\b/u', $n);
 
         // --- respostas curtas (usadas quando há pergunta pendente)
         if (preg_match('/^(sim|s|confirmo|confirmar|confirma|ok|isso|pode|pode sim|certo|correto|isso mesmo|yes|👍)$/u', $n)) {
@@ -153,7 +155,17 @@ class MessageInterpreter
         if ($range && ! $isQuestion && preg_match('/^(gastos?|despesas?|receitas?|entradas?|recebimentos?)\b/u', $n)) {
             $isQuestion = true;
         }
-        if ($isQuestion && $this->amount($range ? self::stripRange($raw) : $raw) === null) {
+        // 1.1.14: numa pergunta, "de 2025" / "do ano 2025" é período, nunca valor
+        $qText = $isQuestion ? (preg_replace('/\b(de|do|em|no)\s+((?:19|20)\d{2})\b(?!\s*(?:reais|real|r\$|conto|contos|mil))/iu', '$1', $raw) ?? $raw) : $raw;
+        if ($isQuestion && ($hint = $this->companyHint($raw, $n))) {
+            // "qual meu saldo da empresa Obra 15?" — o número do nome da empresa não é valor
+            $qText = preg_replace('/\bempresa\s+'.preg_quote($hint, '/').'/iu', ' ', $qText) ?? $qText;
+        }
+        if ($isQuestion && preg_match('/\b(saldo|sobrou|resumo|extrato|balanco)\b/u', $n) && ! preg_match('/r\$|\b(reais|real|conto|contos|mil)\b/u', $n)) {
+            // pergunta de saldo/resumo não tem valor a lançar: números são nomes, datas ou documentos
+            $qText = preg_replace('/\d+(?:[.,]\d+)*/u', ' ', $qText) ?? $qText;
+        }
+        if ($isQuestion && $this->amount($range ? self::stripRange($qText) : $qText) === null) {
             $n = $range ? trim(preg_replace('/\s+/', ' ', self::stripRange($n)) ?? $n) : $n;
             $r['company_hint'] = $this->companyHint($raw, $n);
             $r['intent'] = match (true) {
@@ -273,8 +285,41 @@ class MessageInterpreter
     }
 
     /** @return array{0:int,1:string}|null valor em centavos + trecho original */
+    /**
+     * 1.1.14 — números que NÃO são dinheiro: anos ("outubro de 2026", "10/2026", "em 2026"), datas (15/10, 15/10/2026),
+     * horários (14h, 14:30, às 9), "dia 15", percentuais e números de documento (boleto nº 123, pedido 123456, códigos
+     * longos). São trocados por espaços antes de procurar o valor — assim "Quanto gastei em outubro de 2026?" não vira
+     * uma despesa de R$ 2.026. Valores com R$/reais/conto nunca são mascarados.
+     */
+    public static function maskNonMoney(string $s): string
+    {
+        $blank = fn ($m) => str_repeat(' ', strlen($m[0]));
+        $money = '(?!\s*(?:reais|real|r\$|conto|contos|mil\b|k\b))';
+        $mon = '(?:janeiro|jan|fevereiro|fev|mar[cç]o|mar|abril|abr|maio|mai|junho|jun|julho|jul|agosto|ago|setembro|set|outubro|out|novembro|nov|dezembro|dez)';
+        $rules = [
+            '/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/u',                                                       // datas 15/10, 15/10/2026
+            '/\b\d{1,2}\/(?:19|20)\d{2}\b/u',                                                                // 10/2026
+            '/\b\d{1,2}\s*(?:h|hs|hrs|horas?)(?:\s*\d{2}(?:\s*min)?)?\b/iu', '/\b\d{1,2}:\d{2}\b/u',      // horários
+            '/(?:\bàs|\bas)\s+\d{1,2}\b'.$money.'(?=\s*(?:da|de)\s+(?:manh|tard|noit)|\s*$|\s*[?.!,])/iu',
+            '/\d+(?:[.,]\d+)?\s*%/u',                                                                         // percentuais
+            '/\bdia\s+\d{1,2}\b'.$money.'/iu',                                                               // "dia 15"
+            '/\b(?:n[º°o]|numero|número|#)\.?\s*\d[\d.\-\/]*/iu',                                         // nº 123
+            '/\b(?:boleto|nota(?:\s+fiscal)?|nf-?e?|pedido|protocolo|fatura|documento|doc|contrato|cupom|c[oó]digo|matr[ií]cula|placa|conta)\s+\d{5,}\b/iu',
+            '/\b\d{9,}\b/u',                                                                                  // telefones, códigos de barras
+        ];
+        foreach ($rules as $re) {
+            $s = preg_replace_callback($re, $blank, $s) ?? $s;
+        }
+        // anos: depois do mês ("outubro de 2026", "out/2026", "dezembro 2025") ou de "em/no ano/ano de/desde/até"
+        $s = preg_replace_callback('/(\b'.$mon.'\s*(?:de|\/|-)?\s*)((?:19|20)\d{2})\b'.$money.'/iu', fn ($m) => $m[1].str_repeat(' ', strlen($m[2])), $s) ?? $s;
+        $s = preg_replace_callback('/(\b(?:em|no ano de|no ano|ano de|ano|desde|at[eé]|do ano de|do ano)\s+)((?:19|20)\d{2})\b'.$money.'/iu', fn ($m) => $m[1].str_repeat(' ', strlen($m[2])), $s) ?? $s;
+
+        return $s;
+    }
+
     private function amount(string $s): ?array
     {
+        $s = self::maskNonMoney($s);
         $re = '/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(\s*(?:mil|k)\b)?(\s*(?:reais|real|conto|contos))?/iu';
         if (! preg_match_all($re, $s, $all, PREG_SET_ORDER)) {
             return null;
@@ -367,15 +412,37 @@ class MessageInterpreter
         if ($range = $this->customPeriod($n, $today)) {
             return $range;
         }
+        $abbr = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
         foreach (Months::NAMES as $i => $name) {
-            if (preg_match('/\b(em|de|no mes de|do mes de|mes de)\s+'.Str::ascii($name).'\b/u', $n)) {
-                $d = CarbonImmutable::create((int) $today->format('Y'), $i + 1, 1);
-                if ($d->gt($today)) {
+            // 1.1.14: o ano citado vale ("outubro de 2025", "out/2026", "dezembro 2025")
+            if (preg_match('/\b(?:(?:em|de|no mes de|do mes de|mes de)\s+'.Str::ascii($name).'|'.Str::ascii($name).'|'.$abbr[$i].')\s*(?:de|\/|-)?\s*((?:19|20)\d{2})\b/u', $n, $y)
+                || preg_match('/\b(em|de|no mes de|do mes de|mes de)\s+'.Str::ascii($name).'\b/u', $n)) {
+                $d = CarbonImmutable::create(isset($y[1]) ? (int) $y[1] : (int) $today->format('Y'), $i + 1, 1);
+                if (! isset($y[1]) && $d->gt($today)) {
                     $d = $d->subYear();
                 }
 
                 return ['from' => $d->toDateString(), 'to' => $d->endOfMonth()->toDateString(), 'label' => 'em '.$name.'/'.$d->format('Y'), 'month' => $d->format('Y-m')];
             }
+        }
+        // 1.1.14: "10/2026" (mês/ano), "dia 15/10/2026" (um dia), "em 2025" / "de 2025" / "no ano de 2025" (o ano inteiro)
+        if (preg_match('/(?<![\d\/])(\d{1,2})\/((?:19|20)\d{2})\b/u', $n, $mm) && (int) $mm[1] >= 1 && (int) $mm[1] <= 12) {
+            $d = CarbonImmutable::create((int) $mm[2], (int) $mm[1], 1);
+
+            return ['from' => $d->toDateString(), 'to' => $d->endOfMonth()->toDateString(), 'label' => 'em '.Months::NAMES[(int) $mm[1] - 1].'/'.$mm[2], 'month' => $d->format('Y-m')];
+        }
+        if (preg_match('/(?<![\d\/])(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?(?![\d\/])/u', $n, $dd) && checkdate((int) $dd[2], (int) $dd[1], isset($dd[3]) && $dd[3] !== '' ? (int) (strlen($dd[3]) === 2 ? '20'.$dd[3] : $dd[3]) : (int) $today->format('Y'))) {
+            $d = CarbonImmutable::create(isset($dd[3]) && $dd[3] !== '' ? (int) (strlen($dd[3]) === 2 ? '20'.$dd[3] : $dd[3]) : (int) $today->format('Y'), (int) $dd[2], (int) $dd[1]);
+            if ((! isset($dd[3]) || $dd[3] === '') && $d->gt($today)) {
+                $d = $d->subYear();
+            }
+
+            return ['from' => $d->toDateString(), 'to' => $d->toDateString(), 'label' => 'em '.$d->format('d/m/Y')];
+        }
+        if (preg_match('/\b(?:em|de|do ano de|no ano de|ano de|do ano|no ano|ano)\s+((?:19|20)\d{2})\b/u', $n, $yy)) {
+            $d = CarbonImmutable::create((int) $yy[1], 1, 1);
+
+            return ['from' => $d->toDateString(), 'to' => $d->endOfYear()->toDateString(), 'label' => 'em '.$yy[1]];
         }
         $mon = $today->startOfWeek(CarbonImmutable::MONDAY);
 
@@ -401,12 +468,14 @@ class MessageInterpreter
     {
         $strip = '/\b(hoje|ontem|anteontem|(n?esta|n?essa|na|da|desta|dessa) semana|(do|deste|desse|neste|nesse) (mes|ano|dia)|semana passada|(n?este|n?esse|no) mes|mes passado|ultimo mes|mes anterior|(n?este|n?esse|no) ano|ano todo|ate agora|ate hoje|total|no total|ao todo|por favor|'
             .'(em|de|no mes de|do mes de|mes de) ('.implode('|', array_map(fn ($m) => Str::ascii($m), Months::NAMES)).'))\b/u';
+        // 1.1.14: anos, datas e o "de 2026" não são descrição ("Quanto gastei em outubro de 2026?" não filtra por "2026")
+        $n = preg_replace('/\b(?:de|do|em|no|ano)?\s*(?:19|20)\d{2}\b|\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b|\b\d{1,2}\/(?:19|20)\d{2}\b/u', ' ', $n) ?? $n;
         $q = trim(preg_replace('/\s+/', ' ', preg_replace($strip, ' ', $n) ?? '') ?? '');
         if (! preg_match('/\b(?:de|com|em|no|na|nos|nas|pra|para|do|da)\s+([a-z0-9][a-z0-9 ]{1,40})$/u', $q, $m)) {
             return [null, null];
         }
         $term = trim(preg_replace('/^(o|a|os|as|um|uma|meu|minha|meus|minhas)\s+/u', '', $m[1]) ?? '');
-        if ($term === '' || preg_match('/^(despesas?|gastos?|receitas?|entradas?|dinheiro|reais|tudo|mim|voce|mes|semana|ano|dia|periodo)$/u', $term)) {
+        if ($term === '' || preg_match('/^\d/u', $term) || preg_match('/^(despesas?|gastos?|receitas?|entradas?|dinheiro|reais|tudo|mim|voce|mes|semana|ano|dia|periodo)$/u', $term)) {
             return [null, null];
         }
         $cat = CategoryGuesser::find($term, $type);

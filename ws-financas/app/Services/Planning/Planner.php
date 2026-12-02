@@ -19,7 +19,8 @@ use Illuminate\Support\Collection;
  * feitos aqui, a partir dos lançamentos efetivos (pendentes de aprovação não entram); a IA só redige a partir deles.
  *
  * Regras para não contar nada em dobro:
- *  - o mês é a COMPETÊNCIA (AAAA-MM), igual ao painel e ao saldo do WhatsApp;
+ *  - o mês é a COMPETÊNCIA (AAAA-MM), igual ao painel e ao saldo do WhatsApp — exceto o PAGO, que desde a 1.1.14 segue o
+ *    regime de caixa (Entry::scopePaidInMonth): conta antiga quitada em dezembro sai do caixa de dezembro;
  *  - despesas do mês = pagas + pendentes daquele mês; dívidas de meses anteriores ficam separadas (nunca são copiadas);
  *  - pagamento parcial vira uma parte paga + o saldo em aberto, que somam o valor devido (ver FinanceService::pay).
  */
@@ -33,7 +34,9 @@ class Planner
         $limit = $m === $today->format('Y-m') ? $today->toDateString() : CarbonImmutable::parse($m.'-01')->endOfMonth()->toDateString();
         $received = (int) $q()->where('type', 'receita')->where('competence', $m)->where('due_date', '<=', $limit)->sum('amount_cents');
         $forecast = (int) $q()->where('type', 'receita')->where('competence', $m)->where('due_date', '>', $limit)->sum('amount_cents');
-        $paid = (int) $q()->where('type', 'despesa')->where('competence', $m)->where('paid', true)->sum('amount_cents');
+        // 1.1.14: regime de caixa — pago = o que SAIU neste mês (inclui contas de meses anteriores quitadas agora)
+        $paid = (int) $q()->paidInMonth($m)->sum('amount_cents');
+        $paidPrev = (int) $q()->paidInMonth($m)->where('competence', '<', $m)->sum('amount_cents');
         $pending = (int) $q()->where('type', 'despesa')->where('competence', $m)->where('paid', false)->sum('amount_cents');
         $overduePrev = (int) $q()->where('type', 'despesa')->where('paid', false)->where('competence', '<', $m)->sum('amount_cents');
         $end = CarbonImmutable::parse($m.'-01')->endOfMonth();
@@ -42,7 +45,7 @@ class Planner
         return [
             'month' => $m, 'label' => Months::label($m),
             'received' => $received, 'forecast_income' => $forecast, 'income' => $received + $forecast,
-            'paid' => $paid, 'pending' => $pending, 'expenses' => $paid + $pending, 'overdue_prev' => $overduePrev,
+            'paid' => $paid, 'paid_prev' => $paidPrev, 'pending' => $pending, 'expenses' => $paid + $pending, 'overdue_prev' => $overduePrev,
             'realized_balance' => $received - $paid,
             'forecast_balance' => $received + $forecast - $paid - $pending - $overduePrev,
             'days_left' => $daysLeft,
@@ -62,7 +65,7 @@ class Planner
             $paid = (int) $rows->where('paid', true)->sum('amount_cents');
             $out[] = ['id' => $b->id, 'category' => (string) $cat, 'label' => $cat === '' ? 'Orçamento geral' : $cat, 'limit' => $b->amount_cents,
                 'spent' => $spent, 'paid' => $paid, 'committed' => $spent - $paid, 'available' => $b->amount_cents - $spent,
-                'pct' => $b->amount_cents > 0 ? round($spent * 100 / $b->amount_cents, 1) : 0, 'specific' => $b->period !== 'mes',
+                'pct' => $b->amount_cents > 0 ? round($spent * 100 / $b->amount_cents, 2) : 0, 'specific' => $b->period !== 'mes',
                 'alerts' => (bool) ($b->alerts_enabled ?? true), 'levels' => $b->levels(CompanySetting::planningFor($company->id)['alert_levels'])];
         }
         usort($out, fn ($a, $b) => [$a['category'] === '' ? 0 : 1, $a['label']] <=> [$b['category'] === '' ? 0 : 1, $b['label']]);
@@ -156,10 +159,10 @@ class Planner
     }
 
     /**
-     * 1.1.13 — ao criar/alterar um limite, confere na hora os gastos que já existem no mês: se o limite já está
-     * comprometido (nível de aviso atingido) ou ultrapassado, devolve o aviso. Os níveis atingidos ficam registrados
-     * com a mesma chave dos avisos dos lançamentos (orc:{limite}:{mês}:{nível}), então os próximos lançamentos não
-     * repetem o mesmo nível — e continuam avisando os níveis seguintes.
+     * 1.1.13/1.1.14 — ao criar/alterar um limite, confere na hora os gastos que já existem no mês. Se algum nível de aviso
+     * já foi atingido, SEMPRE mostra a situação atual (limite, gastos, disponível e percentual), mesmo que esse nível já
+     * tenha sido avisado antes com o limite antigo. Os níveis atingidos ficam registrados com a mesma chave dos avisos dos
+     * lançamentos (orc:{limite}:{mês}:{nível}), então os próximos lançamentos não repetem o mesmo nível.
      */
     public function immediateAlert(Company $company, Budget $budget, CarbonImmutable $today, string $channel = 'resposta'): ?string
     {
@@ -168,6 +171,7 @@ class Planner
             return null;
         }
         $m = $today->format('Y-m');
+        $this->resyncAlerts($company, $m);
         $row = collect($this->budgets($company, $today))->firstWhere('id', $budget->id);
         if (! $row) {
             return null;   // limite de outro mês
@@ -181,14 +185,48 @@ class Planner
             $this->once($company, 'orcamento', 'orc:'.$budget->id.':'.$m.':'.$level, $channel, 'mensal'.($budget->category === '' ? '' : ' de '.$budget->category).' '.$level.' (ao definir)');
         }
         $what = $budget->category === '' ? 'Orçamento geral' : 'Limite de '.$budget->category;
-        $pct = rtrim(rtrim(number_format($row['pct'], 1, ',', ''), '0'), ',').'%';   // 87,5% — sem arredondar para 88%
-        $base = Money::brl($row['spent']).' de '.Money::brl($row['limit']).' ('.$pct.') em '.Months::label($m);
-
-        return match (true) {
-            $over => '🚨 Atenção: '.$what.' já ultrapassado — '.$base.', passou '.Money::brl($row['spent'] - $row['limit']).'. Novos gastos continuam sendo registrados normalmente.',
-            $row['pct'] >= 100 => '🚨 Atenção: '.$what.' já atingido — '.$base.'.',
-            default => '⚠️ Atenção: '.$what.' já está em '.$pct.' — '.$base.'. Disponível: '.Money::brl(max(0, $row['available'])).'.',
+        $head = match (true) {
+            $over => '🚨 Atenção: '.$what.' já ultrapassado em '.Months::label($m).'.',
+            $row['pct'] >= 100 => '🚨 Atenção: '.$what.' já atingido em '.Months::label($m).'.',
+            default => '⚠️ Atenção: '.$what.' está perto do fim em '.Months::label($m).'.',
         };
+
+        return $head
+            ."\nLimite: ".Money::brl($row['limit'])
+            ."\nGastos: ".Money::brl($row['spent'])
+            ."\n".($row['available'] >= 0 ? 'Disponível: '.Money::brl($row['available']) : 'Acima do limite: '.Money::brl(-$row['available']))
+            ."\nPercentual utilizado: ".self::pct2($row['pct'])
+            .($over ? "\nNovos gastos continuam sendo registrados normalmente." : '');
+    }
+
+    /**
+     * 1.1.14 — depois de mudar um limite, excluir/desfazer/corrigir um gasto, apaga o registro dos níveis de aviso que
+     * DEIXARAM de ser atingidos no mês (ex.: limite subiu de 800 para 900 com 850 gastos → 100% e "acima" saem). Assim um
+     * novo cruzamento real volta a avisar uma vez, e os níveis ainda atingidos não são repetidos.
+     */
+    public function resyncAlerts(Company $company, string $month): void
+    {
+        $today = CarbonImmutable::parse($month.'-01');
+        $rows = collect($this->budgets($company, $today, $month))->keyBy('id');
+        $logs = NotificationLog::query()->where('company_id', $company->id)->where('kind', 'orcamento')
+            ->where('dedupe_key', 'like', 'orc:%:'.$month.':%')->get(['id', 'dedupe_key']);
+        foreach ($logs as $log) {
+            [, $id, , $level] = array_pad(explode(':', $log->dedupe_key), 4, null);
+            $row = $rows->get($id);
+            if (! $row) {
+                continue;   // limite semanal ou de outro mês: não mexe
+            }
+            $still = $level === 'acima' ? $row['spent'] > $row['limit'] : $row['pct'] >= (float) $level;
+            if (! $still) {
+                $log->delete();
+            }
+        }
+    }
+
+    /** 94,44% — duas casas, sem zeros sobrando (85% / 87,5% / 94,44%). */
+    public static function pct2(float $v): string
+    {
+        return rtrim(rtrim(number_format($v, 2, ',', ''), '0'), ',').'%';
     }
 
     public static function pct(float $v): string
@@ -213,7 +251,7 @@ class Planner
             $lines[] = 'Limite mensal: '.Money::brl($b['limit']);
             $lines[] = 'Gastos realizados: '.Money::brl($b['spent']).($b['committed'] > 0 ? ' (pago '.Money::brl($b['paid']).' · a pagar '.Money::brl($b['committed']).')' : '');
             $lines[] = $b['available'] >= 0 ? 'Disponível: '.Money::brl($b['available']) : 'Acima do limite: '.Money::brl(-$b['available']);
-            $lines[] = 'Percentual utilizado: '.self::pct($b['pct']).($b['alerts'] ? '' : ' · alertas desligados');
+            $lines[] = 'Percentual utilizado: '.self::pct2($b['pct']).($b['alerts'] ? '' : ' · alertas desligados');
         }
 
         return implode("\n", $lines);

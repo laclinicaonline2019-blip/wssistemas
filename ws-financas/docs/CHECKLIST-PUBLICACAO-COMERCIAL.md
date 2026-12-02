@@ -1,18 +1,18 @@
-# Checklist de publicação comercial — WS Finanças em Dia (1.1.13)
+# Checklist de publicação comercial — WS Finanças em Dia (1.1.14)
 
-Use esta lista **depois** da homologação da 1.1.13 aprovada e **antes** de liberar a venda.
+Use esta lista **depois** da homologação da 1.1.14 aprovada e **antes** de liberar a venda.
 Marque cada item. Itens com 🔧 dependem de ação fora do sistema (Meta, Asaas, Groq, HostGator).
 Nada aqui altera planos, preços ou credenciais: são conferências.
 
 ## A. Atualização e reversão (homologação → produção)
 
-- [ ] Homologação na 1.1.13 aprovada pelo roteiro do [RELATORIO-1.1.13.md](RELATORIO-1.1.13.md), seção 7.
+- [ ] Homologação na 1.1.14 aprovada pelo roteiro do [RELATORIO-1.1.14.md](RELATORIO-1.1.14.md), seção 7.
 - [ ] Na produção, antes de atualizar: **Proprietário → Backups → Criar backup** e baixar uma cópia.
-- [ ] Conferir o SHA-256 do `ws-financas-1.1.13.zip` com o arquivo `.sha256` entregue.
-- [ ] **Proprietário → Atualizações**: enviar o ZIP, conferir "1.1.12 → 1.1.13", aplicar.
+- [ ] Conferir o SHA-256 do `ws-financas-1.1.14.zip` com o arquivo `.sha256` entregue.
+- [ ] **Proprietário → Atualizações**: enviar o ZIP, conferir "1.1.13 → 1.1.14", aplicar.
 - [ ] Depois de aplicar: login, Resumo, Lançamentos, Planejamento e WhatsApp respondendo.
 - [ ] **Proprietário → Auditoria → Verificar**: "íntegra".
-- [ ] Em caso de problema: **Atualizações → Reverter** (a 1.1.13 não tem migração; a reversão só troca o código).
+- [ ] Em caso de problema: **Atualizações → Reverter** (a 1.1.14 não tem migração; a reversão só troca o código).
 
 ## B. Segurança e isolamento (testes automatizados reais)
 
@@ -32,8 +32,10 @@ Nada aqui altera planos, preços ou credenciais: são conferências.
 - [ ] Contas a pagar ("ainda não paguei", "vence", "conta a pagar") ficam **em aberto** — 1.1.13.
 - [ ] Contas atrasadas continuam em aberto nos meses seguintes, sem cópias.
 - [ ] Pagamento total, parcial, com juros/multa e com desconto, sem contar duas vezes.
-- [ ] Lançamento repetido pede confirmação ("Parece repetido").
-- [ ] Consultas, correções e exclusões nunca criam lançamento.
+- [ ] Lançamento repetido pede confirmação ("Parece repetido") e diz qual já existe; conta de outra natureza (internet × energia) não é bloqueada — 1.1.14.
+- [ ] Consultas, correções e exclusões nunca criam lançamento; anos, datas, horários e documentos não viram valor ("Quanto gastei em outubro de 2026?") — 1.1.14.
+- [ ] Regime de caixa: conta antiga paga neste mês entra nas despesas pagas do mês; saldo realizado e previsto iguais no WhatsApp, painel e relatórios (cenário 2.665 / 1.335 / 835) — 1.1.14.
+- [ ] Limite só deste mês × todo mês: "somente dezembro" altera só dezembro; havendo dúvida, pergunta 1/2/3; mostra o limite aplicado e o alerta com 94,44% — 1.1.14.
 - [ ] Valores guardados em metas não viram receita nem despesa.
 - [ ] Cadeia de auditoria íntegra (`AuditChainTest`: adulteração, exclusão, bifurcação detectadas).
 
@@ -68,6 +70,6 @@ Nada aqui altera planos, preços ou credenciais: são conferências.
 
 ## H. Comercial (sem alterações nesta versão)
 
-- [ ] Planos e preços conferidos na tela do proprietário (**não alterados** pela 1.1.13).
+- [ ] Planos e preços conferidos na tela do proprietário (**não alterados** pela 1.1.14).
 - [ ] Política de privacidade e termos publicados.
 - [ ] Canal de suporte definido.

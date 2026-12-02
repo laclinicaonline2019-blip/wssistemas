@@ -83,6 +83,13 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
 
+## Atualização 1.1.14 (corretiva — homologação real pelo WhatsApp) — homologação
+
+1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.14.zip` ("Pacote válido: 1.1.13 → 1.1.14"). Não há migração; nenhuma chave, configuração ou lançamento é alterado.
+2. Siga o roteiro com o WhatsApp real da seção 7 de [RELATORIO-1.1.14.md](RELATORIO-1.1.14.md): regime de caixa (energia de outubro paga em dezembro: pagas R$ 2.665, realizado R$ 1.335, previsto R$ 835), consultas com anos e datas sem criar lançamentos, duplicidade da internet, limite só de dezembro (94,44%) e regressão.
+3. Confira a auditoria (**Verificar**) e o [CHECKLIST-PUBLICACAO-COMERCIAL.md](CHECKLIST-PUBLICACAO-COMERCIAL.md), incluindo as pendências externas (modelos da Meta, chave real da Groq, Asaas de produção, e-mail).
+4. Se precisar voltar: **Atualizações → Reverter** (código, dados mantidos) volta à 1.1.13 sem tocar no banco. Para reaplicar, atualize de novo com o mesmo ZIP.
+
 ## Atualização 1.1.13 (corretiva — publicação comercial) — homologação
 
 1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.13.zip`. Não há migração; nenhuma chave, configuração ou lançamento é alterado.

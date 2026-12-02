@@ -257,9 +257,11 @@ class ConsultorFinanceiroTest extends TestCase
             $this->assertStringContainsString($s, $r);
         }
         // alterar e retirar
-        $this->ask('Aumente meu limite de lazer para 400 reais');
-        $this->ask('sim');
+        // 1.1.14: há limite só de dezembro — o assistente pergunta qual alterar em vez de confirmar outra coisa
+        $this->assertStringContainsString('1 - Só', $this->ask('Aumente meu limite de lazer para 400 reais'));
+        $this->assertStringContainsString('Limite aplicado em dezembro de 2026: R$ 400,00 (todo mês)', $this->ask('2'));
         $this->assertSame(40000, Budget::withoutGlobalScopes()->where('category', 'Lazer')->where('period', 'mes')->value('amount_cents'));
+        $this->assertSame(0, Budget::withoutGlobalScopes()->where('period', 'M2026-12')->count(), 'opção 2: o específico de dezembro deixa de valer');
         $this->ask('Retire meu limite de lazer');
         $this->assertStringContainsString('retirado', $this->ask('sim'));
         $this->assertSame(0, Budget::withoutGlobalScopes()->where('category', 'Lazer')->count());

@@ -162,6 +162,19 @@ class Assistant
         if ($deny = $this->denyWrite($s)) {
             return $deny;
         }
+        // 1.1.14: mensagem em forma de pergunta ("quanto…?", "qual…?") NUNCA altera o financeiro sem o SIM do cliente —
+        // vale para regras e para a IA (ex.: "Quanto gastei em outubro de 2026?" não pode virar despesa de R$ 2.026)
+        if (! empty($p['query_like']) && empty($p['query_confirmed']) && ! $confirmed) {
+            $what = $p['intent'] === 'receita' ? 'uma receita' : ($p['intent'] === 'pagar' ? 'o pagamento de uma conta' : 'uma despesa');
+            // a descrição não leva as palavras da pergunta ("Quanto mercado" → "Mercado")
+            $clean = trim(preg_replace('/^(?:(?:e|quanto|quantos|quantas|qual|quais|quando|onde|como|foi|o|a|os|as|que|oque|sera|por)\s+)+/iu', '', (string) $p['description']) ?? '');
+            $p['description'] = $clean !== '' ? mb_strtoupper(mb_substr($clean, 0, 1)).mb_substr($clean, 1) : (string) $p['description'];
+
+            return $this->ask($s, ['kind' => 'query_launch', 'parsed' => $p],
+                '❓ Sua mensagem parece uma pergunta, então não registrei nada.'
+                .($p['amount_cents'] ? "\nVocê quer registrar ".$what.' de '.Money::brl((int) $p['amount_cents']).($p['description'] !== '' ? ' — '.$p['description'] : '').'?' : "\nVocê quer registrar ".$what.'?')
+                ."\n\nResponda SIM para registrar ou NÃO para cancelar. Para consultar, pergunte por exemplo: \"quanto gastei em outubro?\"", $p);
+        }
         $companies = Company::query()->where('active', true)->orderBy('name')->get();
         $company = $this->resolveCompany($s, $companies, $p['company_hint'] ?? null, $companyId);
         if (! $company) {
@@ -330,6 +343,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
 
         if (! $confirmed) {
             $doubts = [];
+            $dup = null;
             if ($action['desc'] === '') {
                 $action['desc'] = $action['tipo'] === 'receita' ? 'Entrada' : ($action['pago'] ? 'Despesa' : 'Conta a pagar');
                 $doubts[] = 'sem_descricao';
@@ -343,15 +357,20 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
             if ($action['valor_cents'] > 10_000_000) {
                 $doubts[] = 'valor_alto';
             }
-            if ($this->looksDuplicate($company, $action)) {
+            if ($dup = $this->duplicateOf($company, $action)) {
                 $doubts[] = 'repetido';
             }
             if (! empty($p['no_bill'])) {
                 $doubts[] = 'sem_conta';
             }
+            if (! empty($p['query_like']) && empty($p['query_confirmed'])) {
+                $doubts[] = 'pergunta';   // 1.1.14: tem forma de pergunta — confirmar antes de mexer no financeiro
+            }
             if ($doubts) {
                 $why = match (true) {
-                    in_array('repetido', $doubts, true) => "⚠️ Parece repetido: já existe um lançamento igual registrado há pouco.\n",
+                    in_array('pergunta', $doubts, true) => "❓ Sua mensagem parece uma pergunta. Para consultar, pergunte por exemplo \"quanto gastei em outubro?\". Se quiser mesmo registrar:\n",
+                    in_array('repetido', $doubts, true) => '⚠️ Parece repetido: já existe '.($dup->type === 'receita' ? 'a entrada ' : ($dup->paid ? 'a despesa paga ' : 'a conta em aberto ')).$dup->description.' — '.Money::brl($dup->amount_cents)
+                        .($dup->type === 'despesa' && ! $dup->paid ? ' (vence '.$dup->due_date->format('d/m/Y').')' : ' ('.$dup->due_date->format('d/m/Y').')').".\n",
                     in_array('valor_alto', $doubts, true) => "⚠️ Valor alto — confira antes de lançar.\n",
                     in_array('data', $doubts, true) => "📅 Confira a data.\n",
                     in_array('sem_conta', $doubts, true) => "Não encontrei conta em aberto com essa descrição — registro como despesa nova?\n",
@@ -473,7 +492,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
         if ($p['intent'] === 'nao') {
             $pending->delete();
 
-            return $this->out(in_array($kind, ['entry_pick', 'entry_confirm', 'edit_value', 'planning_confirm', 'goal_pick', 'pay_mode'], true) ? 'Ok, nada foi alterado.' : 'Ok, não lancei nada.', 'nao');
+            return $this->out(in_array($kind, ['entry_pick', 'entry_confirm', 'edit_value', 'planning_confirm', 'goal_pick', 'pay_mode', 'budget_scope'], true) ? 'Ok, nada foi alterado.' : 'Ok, não lancei nada.', 'nao');
         }
         if (($planned = $this->resolvePlanningPending($s, $pending, $p, $text)) !== null) {
             return $planned;
@@ -591,6 +610,11 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
 
             return $this->execute($s, ['op' => 'pay', 'entry_id' => $id, 'amount_cents' => $data['amount_cents'] ?? null]);
         }
+        if ($kind === 'query_launch' && $p['intent'] === 'sim') {
+            $pending->delete();
+
+            return $this->launch($s, ['query_confirmed' => true] + $data['parsed']);
+        }
         if (in_array($p['intent'], ['sim', 'escolha'], true)) {
             return $this->out($kind === 'confirm' ? 'Responda SIM ou NÃO.' : 'Responda com o número da lista ou NÃO para cancelar.', $p['intent'], pending: true);
         }
@@ -656,15 +680,12 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
         $per = $p['period'] ?? ['from' => $today->startOfMonth()->toDateString(), 'to' => $today->endOfMonth()->toDateString(), 'label' => 'neste mês'];
 
         if ($p['intent'] === 'resumo') {
-            $m = $today->format('Y-m');
-            $q = fn () => Entry::query()->whereIn('company_id', $ids);
-            $ent = (int) $q()->where('type', 'receita')->where('competence', $m)->sum('amount_cents');
-            $desp = (int) $q()->where('type', 'despesa')->where('competence', $m)->sum('amount_cents');
-            $pago = (int) $q()->where('type', 'despesa')->where('competence', $m)->where('paid', true)->sum('amount_cents');
-            $atr = (int) $q()->where('type', 'despesa')->where('paid', false)->where('competence', '<', $m)->sum('amount_cents');
+            // 1.1.14: mesmos números do saldo e do painel (Planner::position — pago pelo regime de caixa)
+            $pos = app(\App\Services\Planning\Planner::class)->position($ids, $today);
 
-            return $this->out('📊 Resumo de '.Months::label($m).$scope.":\nEntradas: ".Money::brl($ent)."\nContas do mês: ".Money::brl($desp).' (pago '.Money::brl($pago).")\nAtrasadas de antes: "
-                .Money::brl($atr)."\nSobra prevista: ".Money::brl($ent - $desp - $atr), 'resumo');
+            return $this->out('📊 Resumo de '.$pos['label'].$scope.":\nEntradas: ".Money::brl($pos['income'])."\nPago no mês: ".Money::brl($pos['paid'])
+                .($pos['paid_prev'] ? ' (inclui '.Money::brl($pos['paid_prev']).' de contas de meses anteriores)' : '')
+                ."\nA pagar no mês: ".Money::brl($pos['pending'])."\nAtrasadas de antes: ".Money::brl($pos['overdue_prev'])."\nSobra prevista: ".Money::brl($pos['forecast_balance']), 'resumo');
         }
 
         $type = $p['intent'] === 'consulta_receber' ? 'receita' : 'despesa';
@@ -754,22 +775,17 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
     {
         [, $ids, $scope] = $this->scope($s, $p);
         $m = $p['period']['month'] ?? $today->format('Y-m');
-        $q = fn () => Entry::query()->whereIn('company_id', $ids);
-        $limit = $m === $today->format('Y-m') ? $today->toDateString() : CarbonImmutable::createFromFormat('!Y-m', $m)->endOfMonth()->toDateString();
-
-        $recebido = (int) $q()->where('type', 'receita')->where('competence', $m)->where('due_date', '<=', $limit)->sum('amount_cents');
-        $pago = (int) $q()->where('type', 'despesa')->where('competence', $m)->where('paid', true)->sum('amount_cents');
-        // mesmos números do quadro do painel (Entradas, Contas do mês, Atrasadas de antes, Sobra prevista)
-        $ent = (int) $q()->where('type', 'receita')->where('competence', $m)->sum('amount_cents');
-        $desp = (int) $q()->where('type', 'despesa')->where('competence', $m)->sum('amount_cents');
-        $atr = (int) $q()->where('type', 'despesa')->where('paid', false)->where('competence', '<', $m)->sum('amount_cents');
-
-        // 1.1.13: separa claramente o REALIZADO (dinheiro que já entrou/saiu) do PREVISTO (contas do mês pela competência,
-        // pagas ou a pagar pelo vencimento, mais as atrasadas de meses anteriores). Os números são os mesmos de antes.
-        $out = '💰 Saldo de '.Months::label($m).$scope.":\n✅ *Realizado* (já entrou e já saiu)\nEntradas recebidas: ".Money::brl($recebido)."\nDespesas pagas: ".Money::brl($pago)
-            ."\n*Saldo: ".Money::brl($recebido - $pago).'*'
-            ."\n\n📊 *Previsto* para o mês (igual ao painel — inclui contas a pagar do mês e atrasadas):\nEntradas: ".Money::brl($ent).' · Contas: '.Money::brl($desp).($atr ? ' · Atrasadas de meses anteriores: '.Money::brl($atr) : '')
-            ."\nSobra prevista: ".Money::brl($ent - $desp - $atr);
+        // 1.1.14: REGIME DE CAIXA — números únicos (Planner::position), os mesmos do painel, do consultor e do "posso gastar":
+        //  realizado = entradas recebidas − despesas PAGAS NO MÊS pela data efetiva (inclui contas antigas quitadas agora);
+        //  previsto  = realizado + entradas a receber − contas do mês a pagar − contas atrasadas de meses anteriores.
+        $pos = app(\App\Services\Planning\Planner::class)->position($ids, $today, $m);
+        $out = '💰 Saldo de '.$pos['label'].$scope.":\n✅ *Realizado* (já entrou e já saiu)\nEntradas recebidas: ".Money::brl($pos['received'])."\nDespesas pagas: ".Money::brl($pos['paid'])
+            .($pos['paid_prev'] ? ' (inclui '.Money::brl($pos['paid_prev']).' de contas de meses anteriores pagas neste mês)' : '')
+            ."\n*Saldo: ".Money::brl($pos['realized_balance']).'*'
+            ."\n\n📊 *Previsto* para o mês (igual ao painel — inclui contas a pagar do mês e atrasadas):\n"
+            .($pos['forecast_income'] ? 'A receber: '.Money::brl($pos['forecast_income']).' · ' : '').'A pagar no mês: '.Money::brl($pos['pending'])
+            .($pos['overdue_prev'] ? ' · Atrasadas de meses anteriores: '.Money::brl($pos['overdue_prev']) : '')
+            ."\nSobra prevista: ".Money::brl($pos['forecast_balance']);
         $banks = BankAccount::query()->whereIn('company_id', $ids)->where('active', true)->get();
         if ($banks->isNotEmpty()) {
             $sum = $banks->sum(fn ($b) => $b->opening_balance_cents + (int) Entry::query()->where('bank_account_id', $b->id)->where('type', 'receita')->sum('amount_cents')
@@ -892,6 +908,12 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
      */
     private function mergeAi(array $rules, array $ai, CarbonImmutable $today): array
     {
+        // 1.1.14: a IA não contorna as proteções das regras — o que as regras leram como consulta/planejamento continua
+        // consulta (nunca vira lançamento), e lançamento sugerido a partir de uma pergunta sempre pede confirmação
+        if (in_array($ai['intent'], ['despesa', 'receita', 'pagar'], true)
+            && in_array($rules['intent'], array_merge(self::QUERY_INTENTS, self::PLANNING_INTENTS, ['relatorio', 'economia', 'maiores_gastos', 'comparar']), true)) {
+            return $rules;
+        }
         if (in_array($ai['intent'], ['despesa', 'receita', 'pagar'], true)) {
             $candidates = array_values(array_unique(array_filter(array_merge([$rules['amount_cents'] ?? null], $rules['amount_options'] ?? []))));
             $amount = $ai['amount_cents'];
@@ -1371,7 +1393,9 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
 
     private function findOpenBills(Company $company, string $desc, bool $strict = false, ?string $month = null): Collection
     {
-        $words = array_values(array_filter(explode(' ', trim(CategoryGuesser::norm($desc))), fn ($w) => strlen($w) > 2 && ! in_array($w, ['conta', 'contas', 'boleto', 'fatura'], true)));
+        $words = array_values(array_filter(explode(' ', trim(CategoryGuesser::norm($desc))), fn ($w) => strlen($w) > 2 && ! in_array($w, ['conta', 'contas', 'boleto', 'fatura',
+            // 1.1.14: "paguei os 150 restantes da energia" é a quitação da conta em aberto, não um gasto novo
+            'restante', 'restantes', 'resto', 'saldo', 'falta', 'faltava', 'faltavam', 'faltante', 'quitacao', 'quitei', 'final', 'ultima', 'ultimo', 'que'], true)));
         if (! $words) {
             return collect();
         }
@@ -1404,20 +1428,43 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
         return $open;
     }
 
-    private function looksDuplicate(Company $company, array $a): bool
+    /**
+     * 1.1.14 — duplicidade com contexto (entidade, tipo, valor, descrição, vencimento/competência e situação).
+     * Nunca compara com lançamentos excluídos (DESFAZER/apagar) nem rejeitados na aprovação. Devolve o lançamento
+     * parecido (para mostrar ao cliente) ou null. Só pergunta — o cliente sempre pode confirmar uma conta legítima.
+     *  1. reenvio: mesma entidade, tipo, valor e descrição registrados há até 10 minutos (qualquer situação);
+     *  2. conta a pagar: outra conta EM ABERTO da mesma entidade, mesmo valor, mesmo vencimento (ou mesma competência)
+     *     e descrição da mesma natureza (alguma palavra em comum: "energia" × "energia elétrica"). Contas de naturezas
+     *     diferentes (internet × academia, mesmo valor e dia) NÃO são duplicidade; conta já paga também não;
+     *  3. despesa paga/receita: mesma descrição e valor, na mesma data, registrada nas últimas 24 h.
+     */
+    private function duplicateOf(Company $company, array $a): ?Entry
     {
-        // 1.1.13: a mesma CONTA A PAGAR (mesmo valor e mesmo vencimento, ainda em aberto) com outro nome —
-        // "energia de outubro" × "energia elétrica de outubro" — pede confirmação em vez de lançar duas vezes
-        if ($a['tipo'] === 'despesa' && ! $a['pago'] && (int) ($a['repetir'] ?? 1) <= 1
-            && Entry::withPending()->where('company_id', $company->id)->where('type', 'despesa')->where('paid', false)
-                ->where('amount_cents', $a['valor_cents'])->whereDate('due_date', $a['data'])->exists()) {
-            return true;
+        $base = fn () => Entry::withPending()->where('company_id', $company->id)->where('type', $a['tipo'])->where('amount_cents', $a['valor_cents'])
+            ->where(fn ($q) => $q->whereNull('approval_status')->orWhere('approval_status', '!=', Entry::REJECTED));
+        $norm = CategoryGuesser::norm((string) $a['desc']);
+        $generic = $a['desc'] === '' || in_array($a['desc'], ['Despesa', 'Conta a pagar', 'Entrada'], true);
+        $words = fn (string $d) => array_values(array_filter(explode(' ', CategoryGuesser::norm($d)), fn ($w) => mb_strlen($w) >= 3
+            && ! in_array($w, ['conta', 'contas', 'boleto', 'pagamento', 'parcial', 'despesa', 'entrada', 'para', 'pagar', 'janeiro', 'fevereiro', 'marco', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'], true)));
+        $mine = $words((string) $a['desc']);
+
+        // 1. reenvio da mesma mensagem
+        $recent = $base()->where('created_at', '>=', now()->subMinutes(10))->whereDate('due_date', CarbonImmutable::parse($a['data'])->toDateString())->get()
+            ->first(fn ($e) => (CategoryGuesser::norm($e->description) === $norm || $generic) && ($a['tipo'] !== 'despesa' || (bool) $e->paid === (bool) $a['pago']));
+        if ($recent) {
+            return $recent;
+        }
+        $date = CarbonImmutable::parse($a['data']);
+        if ($a['tipo'] === 'despesa' && ! $a['pago'] && (int) ($a['repetir'] ?? 1) <= 1) {
+            // 2. a mesma conta em aberto
+            return $base()->where('paid', false)
+                ->where(fn ($q) => $q->whereDate('due_date', $date->toDateString())->orWhere('competence', $date->format('Y-m')))
+                ->get()->first(fn ($e) => CategoryGuesser::norm($e->description) === $norm || $generic || array_intersect($mine, $words($e->description)) !== []);
         }
 
-        return Entry::withPending()->where('company_id', $company->id)->where('type', $a['tipo'])->where('amount_cents', $a['valor_cents'])
-            ->where('created_at', '>=', now()->subDay())->get()
-            ->contains(fn ($e) => CategoryGuesser::norm($e->description) === CategoryGuesser::norm($a['desc'])
-                || ($e->created_at->gte(now()->subMinutes(10)) && ($a['desc'] === '' || in_array($a['desc'], ['Despesa', 'Conta a pagar', 'Entrada'], true))));
+        // 3. o mesmo gasto/recebimento registrado de novo
+        return $base()->where('created_at', '>=', now()->subDay())->whereDate('due_date', $date->toDateString())->get()
+            ->first(fn ($e) => CategoryGuesser::norm($e->description) === $norm);
     }
 
     private function describeAction(Company $company, array $a): string

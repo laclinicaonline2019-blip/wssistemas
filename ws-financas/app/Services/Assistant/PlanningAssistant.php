@@ -461,14 +461,41 @@ trait PlanningAssistant
             return $this->out('Qual o valor do limite? Ex.: "lazer até 300 reais por mês" ou "quero gastar no máximo 3 mil por mês".', 'orcamento_definir');
         }
         $cat = $p['category'] ?? null;
-        $month = ! empty($p['month_only']) ? $today->format('Y-m') : null;
-        $current = Budget::effective($company->id, $today->format('Y-m'))->get($cat ?? '');
+        $key = $cat ?? '';
         $label = $cat ? 'o limite de *'.$cat.'*' : 'o *orçamento geral* (todas as despesas)';
-        $when = $month ? 'só em '.Months::label($month) : 'todo mês (até você mudar ou retirar)';
+        $cur = $today->format('Y-m');
+        $scope = $p['month_only'] ?? null;                         // 1.1.14: true = só um mês · false = todo mês · null = não disse
+        $target = ($p['budget_month'] ?? null) ?: $cur;
+        $recurring = Budget::query()->where('company_id', $company->id)->where('category', $key)->where('period', 'mes')->first();
+        $specific = Budget::query()->where('company_id', $company->id)->where('category', $key)->where('period', Budget::monthKey($cur))->where('amount_cents', '>', 0)->first();
+        $base = ['op' => 'budget_set', 'company_id' => $company->id, 'category' => $key, 'cents' => $cents];
+        $tail = "\nVocê recebe avisos ao chegar em 80% e 100% (os lançamentos acima do limite continuam sendo registrados).";
 
-        return $this->ask($s, ['kind' => 'planning_confirm', 'action' => ['op' => 'budget_set', 'company_id' => $company->id, 'category' => $cat ?? '', 'cents' => $cents, 'month' => $month]],
-            '🎯 '.($current ? 'Alterar '.$label.' de '.Money::brl($current->amount_cents).' para ' : 'Definir '.$label.' em ').Money::brl($cents).', '.$when.' — '.$company->name.'?'
-            ."\nVocê recebe avisos ao chegar em 80% e 100% (os lançamentos acima do limite continuam sendo registrados).\nResponda SIM para confirmar ou NÃO para cancelar.", $p);
+        if ($scope === true) {
+            $old = Budget::query()->where('company_id', $company->id)->where('category', $key)->where('period', Budget::monthKey($target))->where('amount_cents', '>', 0)->first() ?? $recurring;
+
+            return $this->ask($s, ['kind' => 'planning_confirm', 'action' => $base + ['month' => $target]],
+                '🎯 '.($old ? 'Alterar '.$label.' *somente em '.Months::label($target).'*: de '.Money::brl($old->amount_cents).' para ' : 'Definir '.$label.' *somente em '.Months::label($target).'*: ').Money::brl($cents).' — '.$company->name.'?'
+                .($recurring ? "\nO limite de todo mês (".Money::brl($recurring->amount_cents).') não muda nos outros meses.' : '').$tail."\nResponda SIM para confirmar ou NÃO para cancelar.", $p);
+        }
+        if ($specific) {
+            // há um limite SÓ deste mês além (ou no lugar) do de todo mês: explica e pergunta qual alterar — nunca confirma outra coisa
+            $m = Months::label($cur);
+            $next = Months::label(Months::add($cur, 1));
+
+            return $this->ask($s, ['kind' => 'budget_scope', 'action' => $base, 'month' => $cur],
+                '🎯 Em '.$m.' vale um limite específico de '.($cat ? $cat : 'orçamento geral').' de '.Money::brl($specific->amount_cents)
+                .($recurring ? ', e o de todo mês é '.Money::brl($recurring->amount_cents) : '').".\nO que você quer alterar para ".Money::brl($cents).'?'
+                ."\n1 - Só ".$m.' (o de todo mês '.($recurring ? 'continua '.Money::brl($recurring->amount_cents) : 'não é criado').')'
+                ."\n2 - Todo mês, já valendo em ".$m.' (o limite específico de '.$m.' deixa de valer)'
+                ."\n3 - Todo mês a partir de ".$next.' ('.$m.' continua com '.Money::brl($specific->amount_cents).')'
+                ."\n\nResponda 1, 2 ou 3 (ou NÃO para cancelar).", $p);
+        }
+        $when = 'todo mês (até você mudar ou retirar)';
+
+        return $this->ask($s, ['kind' => 'planning_confirm', 'action' => $base + ['month' => null]],
+            '🎯 '.($recurring ? 'Alterar '.$label.' de '.Money::brl($recurring->amount_cents).' para ' : 'Definir '.$label.' em ').Money::brl($cents).', '.$when.' — '.$company->name.'?'
+            .$tail."\nResponda SIM para confirmar ou NÃO para cancelar.", $p);
     }
 
     private function budgetRemove(array $s, array $p, Company $company, CarbonImmutable $today): array
@@ -550,7 +577,7 @@ trait PlanningAssistant
             $lines[] = 'Orçamento geral: '.Money::brl($g['limit']).' · usado '.Money::brl($g['spent']).' ('.Planner::pct($g['pct']).') · '.($g['available'] >= 0 ? 'restante '.Money::brl($g['available']) : 'excedido em '.Money::brl(-$g['available']));
         }
         $lines[] = 'Entradas: recebidas '.Money::brl($pos['received']).($pos['forecast_income'] > 0 ? ' + previstas '.Money::brl($pos['forecast_income']) : '');
-        $lines[] = 'Despesas do mês: pagas '.Money::brl($pos['paid']).' + a pagar '.Money::brl($pos['pending']).($pos['overdue_prev'] > 0 ? ' · atrasadas de meses anteriores '.Money::brl($pos['overdue_prev']) : '');
+        $lines[] = 'Despesas do mês: pagas '.Money::brl($pos['paid']).($pos['paid_prev'] > 0 ? ' (inclui '.Money::brl($pos['paid_prev']).' de contas de meses anteriores)' : '').' + a pagar '.Money::brl($pos['pending']).($pos['overdue_prev'] > 0 ? ' · atrasadas de meses anteriores '.Money::brl($pos['overdue_prev']) : '');
         if ($c['saving_goal'] > 0) {
             $lines[] = 'Meta de economia reservada: '.Money::brl($c['saving_goal']);
         }
@@ -792,16 +819,29 @@ trait PlanningAssistant
         switch ($a['op']) {
             case 'budget_set':
                 $company = Company::query()->findOrFail($a['company_id']);
+                $today = CarbonImmutable::today();
                 $period = $a['month'] ? Budget::monthKey($a['month']) : 'mes';
                 $b = Budget::query()->firstOrNew(['company_id' => $company->id, 'period' => $period, 'category' => $a['category']]);
                 $b->amount_cents = (int) $a['cents'];
                 $b->save();
+                if (! empty($a['drop_month'])) {
+                    // 1.1.14 (opção 2): todo mês já valendo neste mês — o limite específico deste mês deixa de valer
+                    Budget::query()->where('company_id', $company->id)->where('category', $a['category'])->where('period', Budget::monthKey($a['drop_month']))->delete();
+                }
                 $audit->log('meta.salvar', $company, ['metas' => Budget::query()->where('company_id', $company->id)->get(['period', 'category', 'amount_cents'])->toArray()], channel: $channel);
-                $show = $this->planner()->budgetsText($company, CarbonImmutable::today(), $a['category'] === '' ? null : $a['category']);
-                // 1.1.13: gastos que já existem no mês contam na hora — aviso explícito se o limite já está comprometido
-                $alert = $this->planner()->immediateAlert($company, $b, CarbonImmutable::today());
+                // 1.1.14: mostra o limite EFETIVAMENTE aplicado (o específico do mês prevalece sobre o de todo mês)
+                $cur = $today->format('Y-m');
+                $eff = Budget::effective($company->id, $cur)->get($a['category']);
+                $what = $a['category'] === '' ? 'Orçamento geral' : 'Limite de '.$a['category'];
+                $applied = $a['month'] && $a['month'] !== $cur
+                    ? $what.' de '.Months::label($a['month']).': '.Money::brl((int) $a['cents']).' (só nesse mês). Em '.Months::label($cur).' continua valendo '.($eff ? Money::brl($eff->amount_cents) : 'sem limite').'.'
+                    : 'Limite aplicado em '.Months::label($cur).': '.($eff ? Money::brl($eff->amount_cents).($eff->period === 'mes' ? ' (todo mês)' : ' (só este mês)') : 'sem limite').'.'
+                        .($eff && $eff->id !== $b->id ? ' O novo valor de todo mês ('.Money::brl($b->amount_cents).') vale a partir de '.Months::label(Months::add($cur, 1)).'.' : '');
+                $show = $this->planner()->budgetsText($company, $today, $a['category'] === '' ? null : $a['category']);
+                // 1.1.13/1.1.14: gastos que já existem no mês contam na hora — aviso explícito se o limite já está comprometido
+                $alert = $eff ? $this->planner()->immediateAlert($company, $eff, $today) : null;
 
-                return $this->out('✅ Limite salvo.'.($alert ? "\n\n".$alert : '').($show ? "\n\n".$show : ''), 'orcamento_definir');
+                return $this->out('✅ Limite salvo. '.$applied.($alert ? "\n\n".$alert : '').($show ? "\n\n".$show : ''), 'orcamento_definir');
             case 'budget_remove':
                 $company = Company::query()->findOrFail($a['company_id']);
                 if ($a['month']) {
@@ -837,8 +877,18 @@ trait PlanningAssistant
     {
         $data = $pending->payload;
         $kind = $data['kind'];
-        if (! in_array($kind, ['entry_pick', 'entry_confirm', 'edit_value', 'planning_confirm', 'goal_pick', 'pay_mode'], true)) {
+        if (! in_array($kind, ['entry_pick', 'entry_confirm', 'edit_value', 'planning_confirm', 'goal_pick', 'pay_mode', 'budget_scope'], true)) {
             return null;
+        }
+        if ($kind === 'budget_scope' && $p['intent'] === 'escolha' && in_array($p['choice'], [1, 2, 3], true)) {
+            $pending->delete();
+            $a = $data['action'];
+
+            return $this->executePlanning($s, match ($p['choice']) {
+                1 => $a + ['month' => $data['month']],
+                2 => $a + ['month' => null, 'drop_month' => $data['month']],
+                3 => $a + ['month' => null],
+            });
         }
         if ($kind === 'planning_confirm' && $p['intent'] === 'sim') {
             $pending->delete();
@@ -905,8 +955,8 @@ trait PlanningAssistant
 
             return $this->execute($s, ['op' => 'pay', 'entry_id' => $data['entry_id'], 'amount_cents' => $data['amount_cents'], 'settle' => $p['choice'] === 2, 'forma' => $data['forma'] ?? null]);
         }
-        if (in_array($p['intent'], ['sim', 'escolha'], true)) {
-            return $this->out(in_array($kind, ['entry_confirm', 'planning_confirm'], true) ? 'Responda SIM ou NÃO.' : 'Responda com o número da lista ou NÃO para cancelar.', $p['intent'], pending: true);
+        if (in_array($p['intent'], ['sim', 'escolha'], true) || ($kind === 'budget_scope' && $p['intent'] === 'desconhecido')) {
+            return $this->out(in_array($kind, ['entry_confirm', 'planning_confirm'], true) ? 'Responda SIM ou NÃO.' : ($kind === 'budget_scope' ? 'Responda 1, 2 ou 3 (ou NÃO para cancelar).' : 'Responda com o número da lista ou NÃO para cancelar.'), $p['intent'], pending: true);
         }
 
         return null;

@@ -38,11 +38,20 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.13 1.1.1   # → dist/ws-financas-1.1.13.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.14 1.1.1   # → dist/ws-financas-1.1.14.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## 1.1.14 (corretiva — falhas da homologação real pelo WhatsApp)
+Somente correções; nenhuma funcionalidade nova, nenhuma migração, nenhum dado antigo alterado, planos/preços/credenciais intocados.
+- **Regime de caixa**: conta de outro mês paga agora entra nas despesas pagas do mês do pagamento (saldo realizado e previsto), com a mesma regra no WhatsApp, no painel e nos relatórios. Competência, vencimento e data do pagamento ficam separados; lançamentos antigos não mudam.
+- **Consultas nunca criam lançamentos**: anos, datas, horários e números de documento não são valores ("Quanto gastei em outubro de 2026?" não vira despesa de R$ 2.026); pergunta com valor só lança com SIM; a IA não contorna a proteção.
+- **Duplicidade com contexto**: compara a natureza da conta (internet ≠ energia), ignora excluídas/recusadas e diz qual lançamento já existe; reenvio continua protegido.
+- **Limite só deste mês × todo mês**: entende "somente dezembro", "este mês", "todo mês", "mensalmente"; havendo limite específico, pergunta o que alterar (1/2/3) e mostra o limite aplicado.
+- **Alerta imediato** com limite, gastos, disponível e percentual (94,44%); avisos liberados quando o nível deixa de ser atingido (limite alterado, gasto excluído/corrigido), sem repetição.
+- Relatório, testes, atualização/reversão e roteiro: [docs/RELATORIO-1.1.14.md](docs/RELATORIO-1.1.14.md) · checklist comercial: [docs/CHECKLIST-PUBLICACAO-COMERCIAL.md](docs/CHECKLIST-PUBLICACAO-COMERCIAL.md).
 
 ## 1.1.13 (corretiva — preparação para a publicação comercial)
 Somente correções; nenhuma funcionalidade nova, nenhuma migração, planos/preços/credenciais intocados.

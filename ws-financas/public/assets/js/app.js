@@ -106,11 +106,16 @@ const receitas = M => todos().filter(x => x.tipo === "receita" && x.mes === M);
 const dividas = () => todos().filter(x => x.tipo === "divida").sort((a,b)=> (a.criado||0)-(b.criado||0));
 const cfg = () => S.items.get("config") || { id:"config", tipo:"config", orc:0, estrategia:"avalanche" };
 const status = d => d.pago ? "paga" : (d.venc && d.venc < HOJE ? "vencida" : "aberta");
+// 1.1.14 — regime de caixa: "pago no mês" = o que saiu no mês (d.caixa), inclusive contas de meses anteriores quitadas agora.
+// Mesma regra do saldo do WhatsApp: sobra prevista = entradas − pago no mês − a pagar do mês − atrasadas de antes.
+const pagasNoMesDeOutros = M => despesas().filter(d => d.pago && (d.caixa || d.mes) === M && d.mes !== M);
 function resumo(M){
   const ent = soma(receitas(M)), dm = doMes(M), at = atrasadas(M);
   const desp = soma(dm), pago = soma(dm.filter(d=>d.pago)), atr = soma(at);
+  const caixa = soma(despesas().filter(d => d.pago && (d.caixa || d.mes) === M)), aPagar = soma(dm.filter(d=>!d.pago));
+  const pagoOutros = soma(pagasNoMesDeOutros(M));
   const vencidasMes = soma(dm.filter(d => status(d) === "vencida"));
-  return { ent, desp, pago, atr, vencidasMes, sobra: ent - desp - atr, totalDevendo: desp - pago + atr };
+  return { ent, desp, pago, caixa, pagoOutros, aPagar, atr, vencidasMes, sobra: ent - caixa - aPagar - atr, totalDevendo: desp - pago + atr };
 }
 
 // ---------- simulação das dívidas (igual ao original) ----------
@@ -236,6 +241,7 @@ function viewMes(){
     </div>
     ${r.desp > 0 ? `<div class="progress"><div class="bar" role="img" aria-label="Pago ${BRL(r.pago)} de ${BRL(r.desp)}"><i class="p" style="width:${(r.pago/totalMes*100).toFixed(1)}%"></i><i class="l" style="width:${(r.vencidasMes/totalMes*100).toFixed(1)}%"></i></div>
       <div class="small muted num">Pago ${BRL(r.pago)} de ${BRL(r.desp)}${r.vencidasMes>0?` · <span style="color:var(--danger);font-weight:700">${BRL(r.vencidasMes)} vencidas neste mês</span>`:""}</div></div>` : ""}
+    ${r.pagoOutros > 0 ? `<div class="small muted num">Pago em ${nomeMes(M)}: ${BRL(r.caixa)} — inclui ${BRL(r.pagoOutros)} de contas de outros meses quitadas neste mês (${pagasNoMesDeOutros(M).map(d => esc(d.desc)).join(", ")}).</div>` : ""}
     ${fimMes && dm.length ? `<div class="banner good"><span>O fechamento de ${nomeMes(M)} está pronto, com sugestões de economia.</span><button type="button" class="btn sm" data-act="go" data-tab="fechamento">Ver fechamento</button></div>` : ""}
     ${quickBox()}
     ${!podeLancar() ? "" : S.form ? formPanel() : `<div><button type="button" class="btn" data-act="new">+ Novo lançamento com detalhes</button></div>`}

@@ -58,12 +58,17 @@ class FinanceService
         $names = $companies->pluck('name', 'id');
         $multi = $companies->count() > 1;
 
+        // 1.1.14: também as contas de OUTROS meses pagas neste mês (regime de caixa) — entram no "pago no mês" e na sobra prevista
+        $paidHere = Entry::query()->whereIn('company_id', $ids)->paidInMonth($month)->where('competence', '!=', $month)->pluck('id');
         $entries = Entry::query()->whereIn('company_id', $ids)
             ->where(fn ($q) => $q->where('competence', $month)
-                ->orWhere(fn ($q) => $q->where('type', 'despesa')->where('paid', false)->where('competence', '<', $month)))
+                ->orWhere(fn ($q) => $q->where('type', 'despesa')->where('paid', false)->where('competence', '<', $month))
+                ->orWhereIn('id', $paidHere))
             ->orderBy('due_date')->get();
+        $withPayment = DB::table('entry_payments')->whereIn('entry_id', $entries->pluck('id'))->pluck('entry_id')
+            ->merge(DB::table('entry_payments')->whereNotNull('paid_entry_id')->whereIn('paid_entry_id', $entries->pluck('id'))->pluck('paid_entry_id'))->flip();
 
-        $items = $entries->map(fn (Entry $e) => $this->item($e, $multi ? $names[$e->company_id] ?? null : null))->all();
+        $items = $entries->map(fn (Entry $e) => $this->item($e, $multi ? $names[$e->company_id] ?? null : null, $withPayment->has($e->id)))->all();
 
         foreach (Debt::query()->whereIn('company_id', $ids)->orderBy('created_at')->get() as $d) {
             $items[] = [
@@ -83,7 +88,7 @@ class FinanceService
         return $items;
     }
 
-    public function item(Entry $e, ?string $companyName = null): array
+    public function item(Entry $e, ?string $companyName = null, ?bool $hasPayment = null): array
     {
         $base = [
             'id' => $e->id, 'tipo' => $e->type, 'desc' => $e->description, 'valor' => $e->amount_cents / 100, 'mes' => $e->competence,
@@ -96,7 +101,9 @@ class FinanceService
             $base['parcela'] = $e->installments_total && $e->recurrence_kind === 'parcelada' ? $e->installment_no.'/'.$e->installments_total : null;
         }
         if ($e->type === 'despesa') {
-            return $base + ['cat' => $e->category ?? 'Outros', 'venc' => $e->due_date->toDateString(), 'pago' => $e->paid, 'pagoEm' => $e->paid_at?->toDateString()];
+            // 'caixa' (1.1.14): mês em que o dinheiro saiu — mesma regra do saldo do WhatsApp (Entry::scopePaidInMonth)
+            return $base + ['cat' => $e->category ?? 'Outros', 'venc' => $e->due_date->toDateString(), 'pago' => $e->paid, 'pagoEm' => $e->paid_at?->toDateString(),
+                'caixa' => $e->cashMonth($hasPayment)];
         }
 
         return $base + ['cat' => $e->category ?? '', 'data' => $e->due_date->toDateString(), 'pago' => true];
@@ -172,6 +179,7 @@ class FinanceService
     public function update(Entry $e, array $d): Entry
     {
         $before = $e->only(array_merge(['description', 'amount_cents', 'due_date', 'category', 'paid', 'cost_center_id'], array_key_exists('forma', $d) ? ['payment_method'] : []));
+        $oldCompetence = $e->competence;
         if (array_key_exists('forma', $d)) {
             $e->payment_method = $d['forma'] !== null && $d['forma'] !== '' ? mb_substr((string) $d['forma'], 0, 30) : null;
         }
@@ -201,13 +209,20 @@ class FinanceService
         if (array_key_exists('conta', $d)) {
             $e->bank_account_id = $this->bankAccountId($e->company, $d['conta']);
         }
+        $newlyPaid = false;
         if (array_key_exists('pago', $d) && $e->type === 'despesa') {
+            $newlyPaid = (bool) $d['pago'] && ! $e->paid;
             $e->paid = (bool) $d['pago'];
             $e->paid_at = $e->paid ? ($e->paid_at ?? today()) : null;
         }
         $e->save();
+        if ($newlyPaid) {   // 1.1.14: pagamento marcado na edição também vai para o histórico (regime de caixa)
+            EntryPayment::query()->create(['company_id' => $e->company_id, 'entry_id' => $e->id, 'original_cents' => (int) $e->amount_cents, 'amount_cents' => (int) $e->amount_cents,
+                'interest_cents' => 0, 'discount_cents' => 0, 'kind' => 'total', 'paid_on' => today()->toDateString(), 'channel' => $d['source'] ?? 'web']);
+        }
         // chaves já na ordem em que o MySQL (JSON nativo) as devolve: a verificação v1 reproduz o HMAC lendo como está
         $this->audit->log('lancamento.editar', $e, ['antes' => self::jsonOrder($before), 'depois' => self::jsonOrder($e->only(array_keys($before)))], channel: $d['source'] ?? 'web');
+        $this->resyncAlerts($e, [$oldCompetence, $e->competence]);
 
         return $e;
     }
@@ -217,12 +232,18 @@ class FinanceService
         if ($e->type !== 'despesa') {
             return $e;
         }
+        $was = (bool) $e->paid;
         $e->paid = $paid;
         $e->paid_at = $paid ? today() : null;
         if ($amountCents !== null && $amountCents > 0) {
             $e->amount_cents = $amountCents;
         }
         $e->save();
+        if ($paid && ! $was) {
+            // 1.1.14: o pagamento marcado depois (painel/WhatsApp) entra no histórico — e no caixa do mês em que foi pago
+            EntryPayment::query()->create(['company_id' => $e->company_id, 'entry_id' => $e->id, 'original_cents' => (int) $e->amount_cents, 'amount_cents' => (int) $e->amount_cents,
+                'interest_cents' => 0, 'discount_cents' => 0, 'kind' => 'total', 'paid_on' => today()->toDateString(), 'channel' => $channel]);
+        }
         $this->audit->log($paid ? 'lancamento.pagar' : 'lancamento.reabrir', $e, ['valor' => $e->amount_cents], channel: $channel);
 
         return $e;
@@ -292,7 +313,7 @@ class FinanceService
     /** Exclusão lógica (fica na auditoria). escopo "grupo" = esta e as próximas da série. */
     public function delete(Entry $e, string $scope = 'um', string $channel = 'web'): int
     {
-        return DB::transaction(function () use ($e, $scope, $channel) {
+        $n = DB::transaction(function () use ($e, $scope, $channel) {
             $targets = $scope === 'grupo' && $e->recurrence_group
                 ? Entry::query()->where('recurrence_group', $e->recurrence_group)->where('competence', '>=', $e->competence)->get()
                 : collect([$e]);
@@ -305,6 +326,27 @@ class FinanceService
 
             return $targets->count();
         });
+        $this->resyncAlerts($e, [$e->competence]);
+
+        return $n;
+    }
+
+    /**
+     * 1.1.14 — depois de excluir/desfazer/corrigir uma despesa, os níveis de aviso de limite que deixaram de ser atingidos
+     * no mês são liberados (um novo cruzamento real volta a avisar uma vez). Nunca impede a operação financeira.
+     */
+    private function resyncAlerts(Entry $e, array $months): void
+    {
+        if ($e->type !== 'despesa' || ! $e->company) {
+            return;
+        }
+        try {
+            foreach (array_unique(array_filter($months)) as $m) {
+                app(\App\Services\Planning\Planner::class)->resyncAlerts($e->company, $m);
+            }
+        } catch (\Throwable $ex) {
+            report($ex);
+        }
     }
 
     public function saveDebt(Company $company, array $d, ?Debt $debt = null): Debt
