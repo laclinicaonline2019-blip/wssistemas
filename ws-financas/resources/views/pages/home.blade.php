@@ -11,9 +11,9 @@
   <img src="{{ asset('assets/img/logo.webp') }}" alt="WS Finanças em Dia" width="768" height="512">
 </section>
 <section class="grid3">
-  <div class="card"><h3>Contas do mês</h3><p class="muted mt0">Pagas, a vencer e atrasadas, contas fixas e parceladas, entradas e sobra prevista.</p></div>
-  <div class="card"><h3>Assistente no WhatsApp</h3><p class="muted mt0">Lança, consulta, confirma quando tem dúvida, evita repetidos e desfaz com uma palavra.</p></div>
-  <div class="card"><h3>Várias empresas</h3><p class="muted mt0">Dados separados por empresa, visão consolidada, usuários com permissões e acesso do contador.</p></div>
+  <div class="card"><span class="feat-ic">{{ icon('calendar') }}</span><h3>Contas do mês</h3><p class="muted mt0">Pagas, a vencer e atrasadas, contas fixas e parceladas, entradas e sobra prevista.</p></div>
+  <div class="card"><span class="feat-ic">{{ icon('message') }}</span><h3>Assistente no WhatsApp</h3><p class="muted mt0">Lança, consulta, confirma quando tem dúvida, evita repetidos e desfaz com uma palavra.</p></div>
+  <div class="card"><span class="feat-ic">{{ icon('building') }}</span><h3>Várias empresas</h3><p class="muted mt0">Dados separados por empresa, visão consolidada, usuários com permissões e acesso do contador.</p></div>
 </section>
 <section class="block" id="planos"><h2>Planos</h2>
   <div class="plans">

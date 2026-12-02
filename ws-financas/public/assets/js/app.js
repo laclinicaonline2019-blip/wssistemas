@@ -240,13 +240,13 @@ function viewMes(){
       <div class="stat ${r.sobra<0?"bad":"good"}"><label>Sobra prevista</label><b>${BRL(r.sobra)}</b></div>
     </div>
     ${r.desp > 0 ? `<div class="progress"><div class="bar" role="img" aria-label="Pago ${BRL(r.pago)} de ${BRL(r.desp)}"><i class="p" style="width:${(r.pago/totalMes*100).toFixed(1)}%"></i><i class="l" style="width:${(r.vencidasMes/totalMes*100).toFixed(1)}%"></i></div>
-      <div class="small muted num">Pago ${BRL(r.pago)} de ${BRL(r.desp)}${r.vencidasMes>0?` · <span style="color:var(--danger);font-weight:700">${BRL(r.vencidasMes)} vencidas neste mês</span>`:""}</div></div>` : ""}
+      <div class="small muted num">Pago ${BRL(r.pago)} de ${BRL(r.desp)}${r.vencidasMes>0?` · <span style="color:var(--danger-ink);font-weight:700">${BRL(r.vencidasMes)} vencidas neste mês</span>`:""}</div></div>` : ""}
     ${r.pagoOutros > 0 ? `<div class="small muted num">Pago em ${nomeMes(M)}: ${BRL(r.caixa)} — inclui ${BRL(r.pagoOutros)} de contas de outros meses quitadas neste mês (${pagasNoMesDeOutros(M).map(d => esc(d.desc)).join(", ")}).</div>` : ""}
     ${fimMes && dm.length ? `<div class="banner good"><span>O fechamento de ${nomeMes(M)} está pronto, com sugestões de economia.</span><button type="button" class="btn sm" data-act="go" data-tab="fechamento">Ver fechamento</button></div>` : ""}
     ${quickBox()}
     ${!podeLancar() ? "" : S.form ? formPanel() : `<div><button type="button" class="btn" data-act="new">+ Novo lançamento com detalhes</button></div>`}
     ${vazio ? `<div class="list"><div class="empty"><p style="margin:0 0 10px">Nenhuma conta lançada ainda. Comece pelas contas fixas (aluguel, luz, água, internet) e pelas entradas.</p>${podeLancar() && !consolidado() ? `<button type="button" class="btn" data-act="exemplo">Ver com dados de exemplo</button>` : ""}</div></div>` : ""}
-    ${at.length ? `<section class="block"><div class="blockhead"><h2 style="color:var(--danger)">Vencidas de meses anteriores</h2><span class="num" style="color:var(--danger);font-weight:700">${BRL(r.atr)}</span></div>
+    ${at.length ? `<section class="block"><div class="blockhead"><h2 style="color:var(--danger-ink)">Vencidas de meses anteriores</h2><span class="num" style="color:var(--danger-ink);font-weight:700">${BRL(r.atr)}</span></div>
       <div class="list late">${at.map(d => itemRow(d, true)).join("")}</div>
       <p class="small muted" style="margin:0">Elas continuam aparecendo aqui todo mês até você marcar como pagas.</p></section>` : ""}
     ${!vazio ? `<section class="block"><div class="blockhead"><h2>Contas de ${nomeMes(M)}</h2><span class="muted num">${dm.filter(d=>d.pago).length} de ${dm.length} pagas</span></div>
@@ -369,13 +369,13 @@ function viewFechamento(){
       <span class="muted num">Entradas ${BRL(a.r.ent)} · contas ${BRL(a.r.desp)} · atrasadas ${BRL(a.r.atr)} · sobra ${BRL(a.r.sobra)}</span>${impacto}</div>
     <section class="block"><div class="blockhead"><h2>Onde o dinheiro foi</h2><span class="small muted">A linha marca o limite recomendado ${a.r.ent>0?"pela renda":"(sem entradas lançadas, uso o total gasto)"}</span></div>
       <div class="cats">${cats.map(([cat,g]) => { const lim = cat==="Dívidas" ? null : (REF[cat]||5)/100*a.base; const over = lim != null && g > lim + 1;
-        return `<div class="cat"><div class="top"><span><b>${esc(cat)}</b>${lim!=null?` <span class="muted small">limite ${BRL(lim)}</span>`:""}</span><span class="num" style="font-weight:700;${over?"color:var(--danger)":""}">${BRL(g)}</span></div>
+        return `<div class="cat"><div class="top"><span><b>${esc(cat)}</b>${lim!=null?` <span class="muted small">limite ${BRL(lim)}</span>`:""}</span><span class="num" style="font-weight:700;${over?"color:var(--danger-ink)":""}">${BRL(g)}</span></div>
         <div class="track"><div class="fill ${over?"over":""}" style="width:${(g/escala*100).toFixed(1)}%"></div>${lim!=null?`<div class="lim" style="left:${Math.min(100,lim/escala*100).toFixed(1)}%"></div>`:""}</div></div>`; }).join("")}</div></section>
     <section class="block"><h2>Sugestões para economizar</h2>
-      <div class="sugs">${a.sugs.length ? a.sugs.map(s => `<div class="sug ${s.bad?"bad":""}"><h3 style="${s.bad?"color:var(--danger)":""}">${esc(s.t)}</h3><span class="save">${s.v>0?"+ "+BRL(s.v):""}</span><p class="full" style="grid-column:1/-1">${esc(s.p)}</p></div>`).join("") : `<div class="sug"><h3>Tudo dentro do recomendado</h3><span></span><p style="grid-column:1/-1">Mantenha o ritmo e direcione a sobra para a dívida com maior juros.</p></div>`}</div></section>
+      <div class="sugs">${a.sugs.length ? a.sugs.map(s => `<div class="sug ${s.bad?"bad":""}"><h3 style="${s.bad?"color:var(--danger-ink)":""}">${esc(s.t)}</h3><span class="save">${s.v>0?"+ "+BRL(s.v):""}</span><p class="full" style="grid-column:1/-1">${esc(s.p)}</p></div>`).join("") : `<div class="sug"><h3>Tudo dentro do recomendado</h3><span></span><p style="grid-column:1/-1">Mantenha o ritmo e direcione a sobra para a dívida com maior juros.</p></div>`}</div></section>
     ${BOOT.ia ? `<section class="ai"><div class="blockhead"><h2>Análise da inteligência artificial</h2>${S.ai.state==="run"?`<span class="muted small">Analisando…</span>`:`<button type="button" class="btn sm primary" data-act="ai">${S.ai.text?"Pedir de novo":"Pedir análise personalizada"}</button>`}</div>
       <div class="out">${S.ai.state==="run" && !S.ai.text ? `<p class="muted">Pensando…</p>` : S.ai.text ? S.ai.text.split(/\n+/).filter(Boolean).map(p=>`<p>${esc(p.replace(/\*\*/g,""))}</p>`).join("") : `<p class="muted small">O Claude lê os números deste mês e das dívidas e monta um plano em linguagem simples.</p>`}</div>
-      ${S.ai.err ? `<p class="small" style="color:var(--danger);margin:0">${esc(S.ai.err)}</p>` : ""}</section>` : ""}
+      ${S.ai.err ? `<p class="small" style="color:var(--danger-ink);margin:0">${esc(S.ai.err)}</p>` : ""}</section>` : ""}
   </div>`;
 }
 
@@ -393,7 +393,7 @@ function chartFluxo(series){
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Entradas e saídas por mês">
     ${ticks.map(v => `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" font-size="11" fill="var(--muted)">${v>=1000?(v/1000).toLocaleString("pt-BR")+" mil":v}</text>`).join("")}
     ${series.map((s,i) => { const x0 = L + band*i + band/2; return `<g>
-      ${bar(x0 - bw - 1, s.entradas, "var(--accent)")}${bar(x0 + 1, s.saidas, "var(--muted)")}
+      ${bar(x0 - bw - 1, s.entradas, "var(--pos)")}${bar(x0 + 1, s.saidas, "var(--danger)")}
       <rect x="${(L+band*i).toFixed(1)}" y="${T}" width="${band.toFixed(1)}" height="${H-T-B}" fill="transparent"><title>${curtoMes(s.mes)} — entradas ${BRL(s.entradas)} · saídas ${BRL(s.saidas)} · saldo ${BRL(s.saldo)}</title></rect>
       <text x="${x0}" y="${H-10}" text-anchor="middle" font-size="10.5" fill="${s.mes===S.mes?"var(--ink)":"var(--muted)"}" ${s.mes===S.mes?'font-weight="700"':""}>${MESES_C[+s.mes.slice(5,7)-1]}</text></g>`; }).join("")}
   </svg>`;
@@ -412,16 +412,16 @@ function viewFluxo(){
       <div class="stat ${cur.saldo<0?"bad":"good"}"><label>Resultado do mês</label><b>${BRL(cur.saldo)}</b></div>
     </div>
     <section class="block"><div class="blockhead"><h2>Entradas e saídas</h2><span class="small muted">6 meses antes e 6 depois de ${nomeMes(S.mes)}</span></div>
-      <div class="chart">${chartFluxo(f.series)}<div class="legend"><span><i style="background:var(--accent)"></i>Entradas</span><span><i style="background:var(--muted)"></i>Saídas (contas do mês)</span></div></div>
+      <div class="chart">${chartFluxo(f.series)}<div class="legend"><span><i style="background:var(--pos)"></i>Entradas</span><span><i style="background:var(--danger)"></i>Saídas (contas do mês)</span></div></div>
       <div class="table-wrap"><table class="t"><thead><tr><th>Mês</th><th class="n">Entradas</th><th class="n">Saídas</th><th class="n">Pago</th><th class="n">Resultado</th></tr></thead><tbody>
-      ${f.series.map(s => `<tr><td>${curtoMes(s.mes)}</td><td class="n">${BRL(s.entradas)}</td><td class="n">${BRL(s.saidas)}</td><td class="n">${BRL(s.pago)}</td><td class="n" style="${s.saldo<0?"color:var(--danger);font-weight:700":""}">${BRL(s.saldo)}</td></tr>`).join("")}
+      ${f.series.map(s => `<tr><td>${curtoMes(s.mes)}</td><td class="n">${BRL(s.entradas)}</td><td class="n">${BRL(s.saidas)}</td><td class="n">${BRL(s.pago)}</td><td class="n" style="${s.saldo<0?"color:var(--danger-ink);font-weight:700":""}">${BRL(s.saldo)}</td></tr>`).join("")}
       </tbody></table></div></section>
     <section class="block"><div class="blockhead"><h2>Dia a dia de ${nomeMes(S.mes)}</h2><span class="small muted">O que entra e o que vence em cada dia</span></div>
       <div class="list">${dias.length ? dias.map(d => { acc += d.entra - d.sai; return `<div class="item"><span class="step">${d.dia.slice(8,10)}</span>
         <div style="min-width:0"><div class="desc">${d.entra?`<span class="inc">+ ${BRL(d.entra)}</span> `:""}${d.sai?`<span>− ${BRL(d.sai)}</span>`:""}</div><div class="meta"><span>${d.dia < HOJE ? "passado" : d.dia === HOJE ? "hoje" : "previsto"}</span></div></div>
-        <div class="right"><span class="val" style="${acc<0?"color:var(--danger)":""}">${BRL(acc)}</span><span class="small muted">acumulado</span></div></div>`; }).join("") : `<div class="empty">Sem movimentação lançada neste mês.</div>`}</div></section>
+        <div class="right"><span class="val" style="${acc<0?"color:var(--danger-ink)":""}">${BRL(acc)}</span><span class="small muted">acumulado</span></div></div>`; }).join("") : `<div class="empty">Sem movimentação lançada neste mês.</div>`}</div></section>
     <section class="block"><div class="blockhead"><h2>Contas bancárias</h2>${BOOT.podeLancar?`<a class="small" href="/app/empresas">gerenciar</a>`:""}</div>
-      <div class="list">${f.bancos.length ? f.bancos.map(b => `<div class="item"><span class="step">${esc(b.nome.charAt(0).toUpperCase())}</span><div style="min-width:0"><div class="desc">${esc(b.nome)}</div><div class="meta"><span>${esc(b.banco||"")}</span><span>${esc(b.empresa)}</span></div></div><div class="right"><span class="val" style="${b.saldo<0?"color:var(--danger)":""}">${BRL(b.saldo)}</span></div></div>`).join("")
+      <div class="list">${f.bancos.length ? f.bancos.map(b => `<div class="item"><span class="step">${esc(b.nome.charAt(0).toUpperCase())}</span><div style="min-width:0"><div class="desc">${esc(b.nome)}</div><div class="meta"><span>${esc(b.banco||"")}</span><span>${esc(b.empresa)}</span></div></div><div class="right"><span class="val" style="${b.saldo<0?"color:var(--danger-ink)":""}">${BRL(b.saldo)}</span></div></div>`).join("")
         : `<div class="empty">Cadastre as contas bancárias em Empresas e contas e escolha a conta ao lançar para acompanhar o saldo.</div>`}</div></section>
   </div>`;
 }
@@ -459,7 +459,7 @@ function viewRelatorios(){
       <div class="cats">${r.por_categoria.length ? r.por_categoria.map(c => `<div class="cat"><div class="top"><span><b>${esc(c.categoria)}</b> <span class="muted small">${c.qtd} lançamento(s)</span></span><span class="num" style="font-weight:700">${BRL(c.total)}</span></div>
         <div class="track"><div class="fill" style="width:${(c.total/maxCat*100).toFixed(1)}%"></div></div></div>`).join("") : `<div class="empty">Sem despesas no período.</div>`}</div></section>
     ${r.por_empresa.length > 1 ? `<section class="block"><h2>Por empresa</h2><div class="table-wrap"><table class="t"><thead><tr><th>Empresa</th><th class="n">Entradas</th><th class="n">Saídas</th><th class="n">Resultado</th></tr></thead><tbody>
-      ${r.por_empresa.map(e => `<tr><td>${esc(e.empresa)}</td><td class="n">${BRL(e.entradas)}</td><td class="n">${BRL(e.saidas)}</td><td class="n" style="${e.resultado<0?"color:var(--danger);font-weight:700":""}">${BRL(e.resultado)}</td></tr>`).join("")}
+      ${r.por_empresa.map(e => `<tr><td>${esc(e.empresa)}</td><td class="n">${BRL(e.entradas)}</td><td class="n">${BRL(e.saidas)}</td><td class="n" style="${e.resultado<0?"color:var(--danger-ink);font-weight:700":""}">${BRL(e.resultado)}</td></tr>`).join("")}
       </tbody></table></div></section>` : ""}
   </div>`;
 }

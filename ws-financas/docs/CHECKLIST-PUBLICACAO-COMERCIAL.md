@@ -1,18 +1,18 @@
-# Checklist de publicação comercial — WS Finanças em Dia (1.1.15)
+# Checklist de publicação comercial — WS Finanças em Dia (1.1.16)
 
-Use esta lista **depois** da homologação da 1.1.15 aprovada e **antes** de liberar a venda.
+Use esta lista **depois** da homologação da 1.1.16 aprovada e **antes** de liberar a venda.
 Marque cada item. Itens com 🔧 dependem de ação fora do sistema (Meta, Asaas, Groq, HostGator).
 Nada aqui altera planos, preços ou credenciais: são conferências.
 
 ## A. Atualização e reversão (homologação → produção)
 
-- [ ] Homologação na 1.1.15 aprovada pelo roteiro do [RELATORIO-1.1.15.md](RELATORIO-1.1.15.md), seção 7 (e o da 1.1.14, se ainda não foi feito).
+- [ ] Homologação na 1.1.16 aprovada pelo roteiro do [RELATORIO-1.1.16.md](RELATORIO-1.1.16.md), seção 7 (e o da 1.1.15, [RELATORIO-1.1.15.md](RELATORIO-1.1.15.md), se ainda não foi feito).
 - [ ] Na produção, antes de atualizar: **Proprietário → Backups → Criar backup** e baixar uma cópia.
-- [ ] Conferir o SHA-256 do `ws-financas-1.1.15.zip` com o arquivo `.sha256` entregue.
-- [ ] **Proprietário → Atualizações**: enviar o ZIP, conferir "1.1.14 → 1.1.15", aplicar (a migração só cria a tabela `whatsapp_contact_prefs`).
-- [ ] Depois de aplicar: login, Resumo, Lançamentos, Planejamento e WhatsApp respondendo.
+- [ ] Conferir o SHA-256 do `ws-financas-1.1.16.zip` com o arquivo `.sha256` entregue.
+- [ ] **Proprietário → Atualizações**: enviar o ZIP e conferir a origem ("1.1.15 → 1.1.16"; se a produção ainda estiver na 1.1.14, aplique antes a 1.1.15, cuja migração só cria a tabela `whatsapp_contact_prefs`). A 1.1.16 não tem migração.
+- [ ] Depois de aplicar: login, Resumo, Lançamentos, Planejamento e WhatsApp respondendo; recarregar com Ctrl+F5 e conferir que abre no **tema claro** (1.1.16).
 - [ ] **Proprietário → Auditoria → Verificar**: "íntegra".
-- [ ] Em caso de problema: **Atualizações → Reverter** (a migração da 1.1.15 é aditiva: a reversão troca o código e mantém a tabela nova, sem uso na 1.1.14).
+- [ ] Em caso de problema: **Atualizações → Reverter** (a 1.1.16 não tem migração: a reversão só troca o código e volta ao visual da 1.1.15).
 
 ## B. Segurança e isolamento (testes automatizados reais)
 
@@ -67,6 +67,7 @@ Nada aqui altera planos, preços ou credenciais: são conferências.
 
 ## G. Desempenho, consumo de IA e HostGator
 
+- [ ] Visual 1.1.16: tema claro padrão, escuro só por escolha, contraste WCAG AA e menus sem rolagem lateral (`IdentidadeVisual1116Test` + 186 telas no teste visual do relatório) — 1.1.16.
 - [ ] Mensagens claras resolvidas por regras, sem IA (a maioria); a IA só entra em dúvida (testado).
 - [ ] Pausa automática da IA ao atingir a reserva configurada (testado).
 - [ ] PHP 8.3, extensões exigidas e `storage/` gravável (o instalador confere).
@@ -74,6 +75,6 @@ Nada aqui altera planos, preços ou credenciais: são conferências.
 
 ## H. Comercial (sem alterações nesta versão)
 
-- [ ] Planos e preços conferidos na tela do proprietário (**não alterados** pela 1.1.15).
+- [ ] Planos e preços conferidos na tela do proprietário (**não alterados** pelas 1.1.15 e 1.1.16).
 - [ ] Política de privacidade e termos publicados.
 - [ ] Canal de suporte definido.

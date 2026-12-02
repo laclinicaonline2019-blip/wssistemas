@@ -1,0 +1,2 @@
+{{-- 1.1.16 — botão de tema. Use @include('partials.theme-toggle', ['themeClass' => ..., 'themeLabel' => ...]) (nomes próprios: não herdar variáveis da tela) --}}
+<button type="button" class="{{ $themeClass ?? 'icon-btn' }} theme-btn" data-theme-toggle aria-pressed="false" aria-label="Usar tema escuro" title="Tema escuro">{{ icon('moon', 'ic ic-moon') }}{{ icon('sun', 'ic ic-sun') }}@if(! empty($themeLabel))<span>{{ $themeLabel }}</span>@endif</button>

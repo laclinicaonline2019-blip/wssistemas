@@ -22,7 +22,7 @@
 </div>
 @if (session('wa_code'))
   @php($code = session('wa_code')['code'])
-  <div class="card" style="border:2px solid var(--brand,#0f6b4f)">
+  <div class="card" style="border:2px solid var(--accent)">
     <h3 class="mt0">Código de validação</h3>
     <p style="font-size:2rem;font-weight:800;letter-spacing:.2em;margin:.2em 0" class="num">{{ substr($code, 0, 3) }} {{ substr($code, 3) }}</p>
     @if ($official)

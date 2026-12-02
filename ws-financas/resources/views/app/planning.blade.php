@@ -14,20 +14,20 @@
   @php($p = $position)
   <p class="small muted mt0">{{ $company->name }} · {{ $p['label'] }} · tudo aqui é opcional: quem só lança receitas e despesas continua usando normalmente. Os cálculos são feitos pelo sistema com os seus lançamentos.</p>
   <div class="kpis">
-    <div class="kpi"><span class="small muted">💵 Receitas do mês</span><b class="num">{{ brl($p['income']) }}</b>@if($p['forecast_income'])<span class="small muted">{{ brl($p['forecast_income']) }} ainda a receber</span>@endif</div>
-    <div class="kpi"><span class="small muted">✅ Despesas pagas</span><b class="num">{{ brl($p['paid']) }}</b></div>
-    <div class="kpi"><span class="small muted">📅 Despesas pendentes</span><b class="num">{{ brl($p['pending']) }}</b></div>
-    <div class="kpi"><span class="small muted">⏰ Atrasadas de meses anteriores</span><b class="num" @if($p['overdue_prev']) style="color:#b42318" @endif>{{ brl($p['overdue_prev']) }}</b></div>
-    <div class="kpi"><span class="small muted">💰 Saldo previsto</span><b class="num" @if($p['forecast_balance'] < 0) style="color:#b42318" @endif>{{ brl($p['forecast_balance']) }}</b>
-      @if ($p['commitment_pct'] !== null)<span class="small muted">{{ str_replace('.', ',', $p['commitment_pct']) }}% da renda comprometida</span>@endif</div>
+    <div class="kpi pos"><span class="k-ic">{{ icon('arrow-in') }}</span><span>Receitas do mês</span><b @class(['num', 'long' => mb_strlen(brl($p['income'])) > 12])>{{ brl($p['income']) }}</b>@if($p['forecast_income'])<small>{{ brl($p['forecast_income']) }} ainda a receber</small>@endif</div>
+    <div class="kpi neg"><span class="k-ic">{{ icon('check-circle') }}</span><span>Despesas pagas</span><b @class(['num', 'long' => mb_strlen(brl($p['paid'])) > 12])>{{ brl($p['paid']) }}</b></div>
+    <div class="kpi warn"><span class="k-ic">{{ icon('calendar') }}</span><span>Despesas pendentes</span><b @class(['num', 'long' => mb_strlen(brl($p['pending'])) > 12])>{{ brl($p['pending']) }}</b></div>
+    <div class="kpi {{ $p['overdue_prev'] ? 'neg' : 'info' }}"><span class="k-ic">{{ icon('clock') }}</span><span>Atrasadas de meses anteriores</span><b @class(['num', 'long' => mb_strlen(brl($p['overdue_prev'])) > 12])>{{ brl($p['overdue_prev']) }}</b></div>
+    <div class="kpi {{ $p['forecast_balance'] < 0 ? 'neg' : 'pos' }}"><span class="k-ic">{{ icon('wallet') }}</span><span>Saldo previsto</span><b @class(['num', 'long' => mb_strlen(brl($p['forecast_balance'])) > 12])>{{ brl($p['forecast_balance']) }}</b>
+      @if ($p['commitment_pct'] !== null)<small>{{ str_replace('.', ',', $p['commitment_pct']) }}% da renda comprometida</small>@endif</div>
   </div>
 
-  <div class="card"><h3 class="mt0">🎯 Orçamento do mês</h3>
+  <div class="card"><h3 class="mt0 h-ic">{{ icon('target') }} Orçamento do mês</h3>
     @forelse ($budgets as $b)
       <div style="margin:8px 0"><div class="blockhead"><span>{{ $b['label'] }} @if($b['specific'])<span class="pill">só este mês</span>@endif @if(! $b['alerts'])<span class="pill">sem avisos</span>@endif</span>
         <span class="num small">{{ brl($b['spent']) }} de {{ brl($b['limit']) }} ({{ str_replace('.', ',', $b['pct']) }}%) · {{ $b['available'] >= 0 ? 'disponível '.brl($b['available']) : 'acima em '.brl(-$b['available']) }}
           @if ($canEdit)<form method="post" action="{{ route('planning.budget.remove', $b['id']) }}" class="inline" data-confirm="Retirar este limite? Os lançamentos não mudam.">@csrf @method('DELETE')<button class="btn sm" type="submit">Retirar</button></form>@endif</span></div>
-        <div class="bar {{ $b['spent'] > $b['limit'] ? 'over' : '' }}"><i style="width:{{ min(100, $b['pct']) }}%"></i></div>
+        <div class="bar {{ $b['spent'] > $b['limit'] ? 'over' : ($b['pct'] >= 80 ? 'warn' : '') }}"><i style="width:{{ min(100, $b['pct']) }}%"></i></div>
         <span class="small muted">Pago {{ brl($b['paid']) }} · pendente {{ brl($b['committed']) }} · avisos em {{ implode('%, ', $b['levels']) }}%</span></div>
     @empty
       <p class="muted">Nenhum limite definido. É opcional — pelo WhatsApp: "quero gastar no máximo 800 com mercado".</p>
@@ -45,11 +45,11 @@
     @endif
   </div>
 
-  <div class="card"><h3 class="mt0">⏰ Contas atrasadas e dívidas acumuladas</h3>
+  <div class="card"><h3 class="mt0 h-ic">{{ icon('alert') }} Contas atrasadas e dívidas acumuladas</h3>
     @if ($debts['overdue']->isEmpty())
       <p class="muted">Nenhuma conta atrasada. 👏</p>
     @else
-      <p>Total atrasado: <b class="num">{{ brl($debts['overdue_total']) }}</b> em {{ $debts['overdue']->count() }} conta(s). Contas de meses anteriores continuam aqui até serem pagas — sem cópias por mês.</p>
+      <p>Total atrasado: <b class="num neg-text">{{ brl($debts['overdue_total']) }}</b> em {{ $debts['overdue']->count() }} conta(s). Contas de meses anteriores continuam aqui até serem pagas — sem cópias por mês.</p>
       <div class="table-wrap"><table class="t"><thead><tr><th>Mês</th><th>Contas</th><th class="num">Total</th></tr></thead><tbody>
         @foreach ($debts['by_month'] as $m)<tr><td>{{ $m['label'] }}</td><td>{{ $m['count'] }}</td><td class="num">{{ brl($m['total']) }}</td></tr>@endforeach
       </tbody></table></div>
@@ -60,7 +60,7 @@
     @if ($debts['debts_registered'])<p class="small muted">Dívidas cadastradas (empréstimos/parcelamentos): {{ brl($debts['debts_registered']) }}.</p>@endif
   </div>
 
-  <div class="card"><h3 class="mt0">📅 Próximos 30 dias</h3>
+  <div class="card"><h3 class="mt0 h-ic">{{ icon('calendar') }} Próximos 30 dias</h3>
     <div class="table-wrap"><table class="t"><thead><tr><th>Vencimento</th><th>A pagar</th><th class="num">Valor</th></tr></thead><tbody>
       @forelse ($payables as $e)<tr><td>{{ $e->due_date->format('d/m/Y') }}</td><td>{{ $e->description }}</td><td class="num">{{ brl($e->amount_cents) }}</td></tr>
       @empty<tr><td colspan="3" class="muted">Nada a pagar nos próximos 30 dias.</td></tr>@endforelse
@@ -71,12 +71,12 @@
     </tbody></table></div>
   </div>
 
-  <div class="card"><h3 class="mt0">🏁 Metas financeiras</h3>
+  <div class="card"><h3 class="mt0 h-ic">{{ icon('flag') }} Metas financeiras</h3>
     <p class="small muted mt0">"Guardado" soma só os valores que você informou como guardados — economia estimada não é dinheiro guardado. Registrar valor numa meta não cria despesa nem receita.</p>
     @forelse ($goals as $g)
       <div style="margin:10px 0"><div class="blockhead"><span>{{ $g['name'] }} <span class="pill">{{ \App\Models\FinancialGoal::KINDS[$g['kind']] ?? $g['kind'] }}</span> @if($g['deadline'])<span class="small muted">até {{ $g['deadline'] }}</span>@endif</span>
         <span class="num small">{{ brl($g['saved']) }} de {{ brl($g['target']) }} ({{ str_replace('.', ',', $g['pct']) }}%)</span></div>
-        <div class="bar"><i style="width:{{ min(100, $g['pct']) }}%"></i></div>
+        <div class="bar good"><i style="width:{{ min(100, $g['pct']) }}%"></i></div>
         <span class="small muted">Falta {{ brl($g['remaining']) }}@if($g['monthly'] && $g['kind'] !== 'economia_mensal') · cerca de {{ brl($g['monthly']) }}/mês até o prazo @endif @if($g['estimated'] !== null) · economia estimada pelo saldo previsto: {{ brl($g['estimated']) }}@endif</span>
         @if ($canEdit)
           <form method="post" action="{{ route('planning.goal.contribute', $g['goal']) }}" class="inline-form">@csrf
@@ -101,7 +101,7 @@
     @endif
   </div>
 
-  <div class="card"><h3 class="mt0">🔔 Alertas, lembretes e consultor</h3>
+  <div class="card"><h3 class="mt0 h-ic">{{ icon('bell') }} Alertas, lembretes e consultor</h3>
     @php($pr = $prefs)
     <form method="post" action="{{ route('planning.preferences', $company) }}">@csrf @method('PUT')
       <fieldset @disabled(! $canEdit) style="border:0;padding:0;margin:0"><div class="form">
@@ -121,7 +121,7 @@
     <p class="small muted">Os avisos não são disparados por iniciativa do sistema: chegam pelo WhatsApp junto com a resposta à <b>primeira pergunta ou ao primeiro lançamento do dia</b>, para os números que aceitam lembretes, e continuam sempre visíveis aqui no painel. Um mesmo aviso nunca é repetido. Desativar um recurso não apaga o histórico.</p>
   </div>
 
-  <div class="card"><h3 class="mt0">📜 Histórico de notificações</h3>
+  <div class="card"><h3 class="mt0 h-ic">{{ icon('history') }} Histórico de notificações</h3>
     <div class="table-wrap"><table class="t"><thead><tr><th>Data</th><th>Tipo</th><th>Canal</th><th>Situação</th><th>Detalhe</th></tr></thead><tbody>
       @forelse ($logs as $l)<tr><td>{{ $l->created_at->format('d/m/Y H:i') }}</td><td>{{ \App\Models\NotificationLog::KINDS[$l->kind] ?? $l->kind }}</td><td>{{ $l->channel }}</td>
         <td>{{ $l->status }}@if($l->attempts > 1) <span class="small muted">({{ $l->attempts }} tentativas)</span>@endif</td><td class="small">{{ $l->detail }}@if($l->error) <span class="muted">— {{ $l->error }}</span>@endif</td></tr>

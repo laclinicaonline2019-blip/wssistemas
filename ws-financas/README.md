@@ -38,11 +38,19 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.15 1.1.1   # → dist/ws-financas-1.1.15.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.16 1.1.1   # → dist/ws-financas-1.1.16.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## 1.1.16 (nova identidade visual)
+- **Tema claro como padrão** para todos (não segue mais o modo escuro do aparelho). Tema escuro só por escolha, no botão de tema, com contrastes corrigidos.
+- Paleta: azul `#2563EB`, verde `#059669`, fundo `#F1F5F9`, cartões brancos, textos `#1E293B`/`#475569`, vermelho para despesas e erros, laranja para avisos. Contraste **WCAG AA** em todas as 186 telas testadas (antes: 84 com falhas, a pior com 1,18 : 1 nos cartões do Planejamento).
+- Cartões financeiros com ícone, número grande em uma linha e cor por significado. Barras de orçamento azul → laranja (80%) → vermelho (estourou).
+- Menu lateral com ícones no computador e menu deslizante ☰ no tablet e no celular: nenhum menu rola de lado (antes: 114 telas).
+- Sem migração. Cálculos, banco, permissões, integrações, auditoria, planos e preços intocados.
+- Relatório, testes e roteiro: [docs/RELATORIO-1.1.16.md](docs/RELATORIO-1.1.16.md).
 
 ## 1.1.15 (lembretes de renovação + fim das mensagens espontâneas)
 - **Proteção central**: o WhatsApp só envia resposta ao número que escreveu, ou o lembrete de renovação. Qualquer outro disparo é bloqueado e registrado.

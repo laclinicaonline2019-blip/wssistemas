@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><style>
-body{font-family:"DejaVu Sans",sans-serif;font-size:10px;color:#13201b}
-h1{font-size:16px;margin:0;color:#0c6b4d} h2{font-size:12px;margin:14px 0 4px}
-table{width:100%;border-collapse:collapse} th,td{padding:4px 5px;border-bottom:1px solid #d8e2dd;text-align:left} th{background:#e8efeb;font-size:9px;text-transform:uppercase}
-.n{text-align:right;white-space:nowrap} .muted{color:#5b6c64} .bad{color:#bf3328}
+body{font-family:"DejaVu Sans",sans-serif;font-size:10px;color:#1E293B}
+h1{font-size:16px;margin:0;color:#1D4ED8} h2{font-size:12px;margin:14px 0 4px}
+table{width:100%;border-collapse:collapse} th,td{padding:4px 5px;border-bottom:1px solid #E2E8F0;text-align:left} th{background:#F1F5F9;font-size:9px;text-transform:uppercase}
+.n{text-align:right;white-space:nowrap} .muted{color:#475569} .bad{color:#B91C1C}
 .box td{border:0;padding:2px 8px 2px 0}
 </style></head><body>
 <h1>WS Finanças em Dia — Relatório financeiro</h1>

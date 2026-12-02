@@ -6,10 +6,11 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Instalação — WS Finanças em Dia</title>
 <link rel="icon" href="/favicon.png" type="image/png">
+<script src="/assets/js/theme.js"></script>
 <link rel="stylesheet" href="/assets/css/app.css">
 </head>
-<body>
-<div class="wrap" style="max-width:760px">
+<body class="public">
+<div class="wrap narrow">
   <header class="top">
     <div class="brand"><div class="mark">WS</div><div><h1>WS Finanças em Dia</h1><small class="acct">Instalador web · versão {{ $version ?? config('app.version') }}</small></div></div>
   </header>

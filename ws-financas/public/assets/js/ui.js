@@ -9,3 +9,20 @@ document.addEventListener("click", e => {
   if (!b) return;
   const box = document.getElementById(b.dataset.toggleAll); if (box) box.hidden = b.checked;
 });
+// 1.1.16 — alternar tema claro/escuro (claro é o padrão) e fechar o menu do celular.
+(function () {
+  const root = document.documentElement;
+  const sync = () => { const dark = root.getAttribute("data-theme") === "dark";
+    document.querySelectorAll("[data-theme-toggle]").forEach(b => { b.setAttribute("aria-pressed", dark ? "true" : "false"); b.setAttribute("aria-label", dark ? "Usar tema claro" : "Usar tema escuro"); b.title = dark ? "Tema claro" : "Tema escuro"; }); };
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-theme-toggle]")) {
+      const dark = root.getAttribute("data-theme") !== "dark";
+      if (dark) root.setAttribute("data-theme", "dark"); else root.removeAttribute("data-theme");
+      try { localStorage.setItem("wsf-theme", dark ? "dark" : "light"); } catch (err) {}
+      sync();
+    }
+    if (e.target.closest(".side a")) { const t = document.getElementById("nav-open"); if (t) t.checked = false; }
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") { const t = document.getElementById("nav-open"); if (t && t.checked) t.checked = false; } });
+  sync();
+})();

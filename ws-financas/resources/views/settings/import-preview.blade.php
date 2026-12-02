@@ -15,7 +15,7 @@
   @foreach ($rows as $i => $r)
     <tr><td><input class="imp-row" type="checkbox" name="linhas[]" value="{{ $i }}" @checked(! $r['dup'])></td>
       <td class="nowrap">{{ \Carbon\Carbon::parse($r['data'])->format('d/m/Y') }}</td><td>{{ $r['desc'] }}</td>
-      <td class="n num" style="color:{{ $r['tipo'] === 'despesa' ? '#b42318' : '#067647' }}">{{ $r['tipo'] === 'despesa' ? '−' : '+' }}{{ brl($r['valor_cents']) }}</td>
+      <td class="n num {{ $r['tipo'] === 'despesa' ? 'neg-text' : 'pos-text' }}">{{ $r['tipo'] === 'despesa' ? '−' : '+' }}{{ brl($r['valor_cents']) }}</td>
       <td><select name="cat[{{ $i }}]" aria-label="Categoria">@foreach ($r['tipo'] === 'despesa' ? $catsDesp : $catsRec as $c)<option @selected($c === $r['cat'])>{{ $c }}</option>@endforeach</select></td>
       <td>@if($r['dup'] === 'importada')<span class="pill bad">já importada</span>@elseif($r['dup'])<span class="pill warn">parecida com lançamento existente</span>@endif</td></tr>
   @endforeach

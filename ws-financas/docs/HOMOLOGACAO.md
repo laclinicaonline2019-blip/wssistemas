@@ -83,6 +83,19 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
 
+## Atualização 1.1.16 (nova identidade visual) — homologação
+
+1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.16.zip` ("Pacote válido: 1.1.15 → 1.1.16"). Não há migração; nenhuma chave, configuração, plano, preço ou lançamento é alterado.
+2. Recarregue com **Ctrl+F5** e siga o roteiro da seção 7 de [RELATORIO-1.1.16.md](RELATORIO-1.1.16.md):
+   - o sistema abre **claro**, mesmo com o aparelho em modo escuro;
+   - o botão de tema troca para o escuro e a escolha fica salva;
+   - cartões do Planejamento e do Resumo legíveis nos dois temas;
+   - menu ☰ no celular e no tablet, sem rolagem lateral;
+   - painel do proprietário, login, cadastro e página inicial com a nova identidade;
+   - um lançamento e uma consulta, para confirmar que o funcionamento não mudou.
+3. Confira a auditoria (**Verificar**) e o [CHECKLIST-PUBLICACAO-COMERCIAL.md](CHECKLIST-PUBLICACAO-COMERCIAL.md).
+4. Se precisar voltar: **Atualizações → Reverter** volta à 1.1.15 (visual anterior) sem apagar dados. Para reaplicar, atualize de novo com o mesmo ZIP.
+
 ## Atualização 1.1.15 (lembretes de renovação + fim das mensagens espontâneas) — homologação
 
 1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.15.zip` ("Pacote válido: 1.1.14 → 1.1.15"). A migração só cria a tabela `whatsapp_contact_prefs`. Nenhuma chave, configuração ou lançamento é alterado.
