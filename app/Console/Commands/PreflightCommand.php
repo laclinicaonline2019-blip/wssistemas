@@ -8,7 +8,10 @@ use Illuminate\Console\Command;
 /** Verificação de prontidão para homologação/produção (falha com erro; --strict também com avisos). */
 class PreflightCommand extends Command
 {
-    protected $signature = 'aivexa:preflight {--strict : falha também com avisos} {--json : saída em JSON}';
+    protected $signature = 'wsfacilitsaude:preflight {--strict : falha também com avisos} {--json : saída em JSON}';
+
+    /** Nomes antigos (WSCLINIC e AivexaClínica) mantidos para crons e scripts já configurados. */
+    protected $aliases = ['wsclinic:preflight', 'aivexa:preflight'];
 
     protected $description = 'Verifica se o ambiente está pronto para homologação/produção';
 

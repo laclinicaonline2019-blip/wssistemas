@@ -8,7 +8,10 @@ use Illuminate\Console\Command;
 /** Consulta nos gateways as cobranças em aberto (cobre webhooks perdidos). Agendado a cada 10 minutos. */
 class SyncPaymentsCommand extends Command
 {
-    protected $signature = 'aivexa:payments:sync {--limit=100}';
+    protected $signature = 'wsfacilitsaude:payments:sync {--limit=100}';
+
+    /** Nomes antigos (WSCLINIC e AivexaClínica) mantidos para crons e scripts já configurados. */
+    protected $aliases = ['wsclinic:payments:sync', 'aivexa:payments:sync'];
 
     protected $description = 'Sincroniza com os gateways as cobranças online em aberto';
 

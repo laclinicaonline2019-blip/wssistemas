@@ -11,7 +11,10 @@ use Throwable;
 /** Lê os extratos das contas conectadas por Open Finance (todas as clínicas). */
 class BankSyncCommand extends Command
 {
-    protected $signature = 'aivexa:bank:sync';
+    protected $signature = 'wsfacilitsaude:bank:sync';
+
+    /** Nomes antigos (WSCLINIC e AivexaClínica) mantidos para crons e scripts já configurados. */
+    protected $aliases = ['wsclinic:bank:sync', 'aivexa:bank:sync'];
 
     protected $description = 'Sincroniza extratos bancários via Open Finance (agregador)';
 
