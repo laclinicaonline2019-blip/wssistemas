@@ -512,4 +512,11 @@
         .catch(function () { /* preenchimento manual */ });
     }
   });
+  // Página de planos: alterna preços mensal/anual e o link de contratação.
+  document.addEventListener('change', function (ev) {
+    if (!ev.target.matches || !ev.target.matches('[data-cycle-switch]')) return;
+    var cycle = ev.target.value;
+    document.querySelectorAll('[data-pricing] [data-cycle]').forEach(function (el) { el.hidden = el.getAttribute('data-cycle') !== cycle; });
+    document.querySelectorAll('[data-plan-link]').forEach(function (a) { var h = a.getAttribute('data-href-' + cycle); if (h) a.href = h; });
+  });
 })();

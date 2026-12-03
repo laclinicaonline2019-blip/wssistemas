@@ -73,5 +73,10 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?: $request->ip()));
         RateLimiter::for('auth', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+        // Contratação online: poucos cadastros por IP (minuto e hora).
+        RateLimiter::for('signup', fn (Request $request) => [
+            Limit::perMinute(3)->by('signup-m:'.$request->ip()),
+            Limit::perHour(max(1, (int) config('wsfacilitsaude.signup.per_ip_per_hour', 5)))->by('signup-h:'.$request->ip()),
+        ]);
     }
 }

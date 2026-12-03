@@ -33,6 +33,7 @@
                 {!! $nav('platform.readiness', 'platform.readiness', 'shield', 'Prontidão (produção)') !!}
                 {!! $nav('platform.backups.index', 'platform.backups.*', 'file', 'Backups') !!}
                 {!! $nav('platform.catalog.index', 'platform.catalog.*', 'file', 'Bases clínicas') !!}
+                {!! $nav('platform.tutorials.index', 'platform.tutorials.*', 'play', 'Tutoriais em vídeo') !!}
             </ul>
         @else
             <div class="sidebar__section">Clínica</div>
@@ -55,6 +56,7 @@
                 {!! $nav('messaging.inbox', ['messaging.inbox', 'messaging.threads.*'], 'chat', 'Conversas WhatsApp', $can('ia.conversas')) !!}
                 {!! $nav('ai.media.index', 'ai.media.*', 'file', 'Documentos recebidos', $can('ia.conversas')) !!}
                 {!! $nav('ai.settings', 'ai.settings', 'activity', 'Atendimento IA', $can('ia.configurar')) !!}
+                {!! $nav('help.index', 'help.*', 'play', 'Ajuda e tutoriais', ! $isPlatform) !!}
             </ul>
             @php
                 $adminNav = implode('', [
@@ -79,7 +81,7 @@
         @endif
 
         <div class="sidebar__footer">
-            {{ config('wsfacilitsaude.brand.name') }} · v{{ config('app.version', '1.2.0') }}<br>
+            {{ config('wsfacilitsaude.brand.name') }} · v{{ config('app.version', '1.3.0') }}<br>
             Ambiente: {{ config('wsfacilitsaude.stage') }}
         </div>
     </aside>
@@ -116,6 +118,11 @@
             @endif
 
             <div class="topbar__spacer"></div>
+
+            @if (! $isPlatform && $ctx->hasCompany() && ! request()->routeIs('help.*'))
+                @php $helpScreen = \App\Modules\Help\Http\Controllers\HelpWebController::screenFor(request()->route()?->getName()); @endphp
+                <a class="btn btn-ghost btn-sm" href="{{ route('help.index', array_filter(['tela' => $helpScreen])) }}" title="Vídeos de ajuda desta tela"><svg><use href="#i-play"/></svg><span class="hide-sm">Ajuda</span></a>
+            @endif
 
             @if (! $isPlatform && $ctx->hasCompany())
                 @php $unread = \App\Modules\Messaging\Models\StaffNotification::query()->visibleTo($user, $ctx->allowedBranchIds())->unreadBy($user)->where('created_at', '>=', now()->subDays(30))->count(); @endphp

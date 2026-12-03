@@ -1,6 +1,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
+<meta name="robots" content="{{ $robots ?? 'noindex, nofollow' }}">
+@isset($metaDescription)<meta name="description" content="{{ $metaDescription }}">@endisset
 <meta name="theme-color" content="#06122b">
 <meta name="app-url" content="{{ url('/') }}">
 <title>{{ isset($title) ? $title.' · ' : '' }}{{ config('wsfacilitsaude.brand.name') }}</title>

@@ -43,6 +43,7 @@ class Company extends Model
         return [
             'settings' => 'array',
             'trial_ends_at' => 'datetime',
+            'terms_accepted_at' => 'datetime',
         ];
     }
 

@@ -27,6 +27,8 @@ class SecurityHeaders
         // Página pública de pagamento com cartão: o script de tokenização da Cielo (Silent Order Post)
         // envia o cartão do navegador direto para a Cielo — liberado só nesta rota.
         $sop = $request->routeIs('payments.public') ? ' https://transaction.pagador.com.br https://transactionsandbox.pagador.com.br' : '';
+        // Ajuda e tutoriais: players oficiais do YouTube (sem cookies) e do Vimeo — só nessas telas.
+        $videos = $request->routeIs('help.*', 'platform.tutorials.*') ? ' https://www.youtube-nocookie.com https://player.vimeo.com' : '';
 
         $headers->set('Content-Security-Policy', implode('; ', [
             "default-src 'self'",
@@ -35,7 +37,7 @@ class SecurityHeaders
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data: blob:",
             "connect-src 'self'".$sop,
-            "frame-src 'self'".$sop,
+            "frame-src 'self'".$sop.$videos,
             $printable ? "frame-ancestors 'self'" : "frame-ancestors 'none'",
             "base-uri 'self'",
             "form-action 'self'",

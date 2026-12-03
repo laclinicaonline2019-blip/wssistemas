@@ -2,6 +2,29 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) · versionamento semântico.
 
+## [1.3.0] — 2026-12-03 — Fase 21: venda online
+
+### Adicionado
+- **Página pública de planos** (`/planos`): planos ativos com preço mensal/anual, limites, recursos e teste grátis.
+- **Contratação online** (`/contratar`): a clínica escolhe plano e ciclo, informa CNPJ e dados do administrador,
+  aceita os termos e entra direto no sistema, em teste grátis. Usa o mesmo provisionamento do Super Admin
+  (dados isolados por clínica) e a régua de cobrança existente (fatura antes do fim do teste, bloqueio por atraso).
+  Proteções: CNPJ válido e único, e-mail único, campo-armadilha e tempo mínimo contra robôs, limite por IP.
+  Registra versão, data e IP do aceite dos termos; e-mail de boas-vindas e aviso opcional para a equipe
+  (`SIGNUP_NOTIFY_EMAIL`). Pode ser desligada com `SIGNUP_ENABLED=false`.
+- **Termos de Uso e Política de Privacidade** (`/termos-de-uso`, `/politica-de-privacidade`): modelos com os dados
+  da empresa vindos do `.env` (`LEGAL_*`) — **revisar com advogado antes de vender**.
+- **Ajuda e tutoriais**: o Super Admin cadastra vídeos (YouTube/Vimeo) em *Plataforma → Tutoriais em vídeo*;
+  todas as clínicas veem em *Ajuda e tutoriais*, com busca e filtro por tela. Botão **Ajuda** no topo abre os
+  vídeos da tela atual. Players liberados na CSP só nessas telas (YouTube sem cookies, Vimeo sem rastreio).
+- Super Admin vê a origem da clínica (online/plataforma) e o aceite dos termos.
+
+## [1.2.0] — 2026-11 — Marca WS Facilit Saúde
+
+### Alterado
+- Marca, ícones, configuração (`config/wsfacilitsaude.php`), comandos (`wsfacilitsaude:*`) e arquivos de
+  implantação renomeados de aivexa para WS Facilit Saúde (nomes antigos continuam aceitos nos scripts).
+
 ## [1.0.1] — 2026-10-03
 
 ### Adicionado

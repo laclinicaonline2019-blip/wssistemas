@@ -402,3 +402,61 @@ body.portal { background: var(--bg); }
 
 /* Página de erro — logo WS Facilit Saúde */
 .error-page .error-logo { width: 200px; height: auto; background: #fff; padding: 10px 14px; border-radius: 12px; box-sizing: content-box; }
+
+/* ---------------------------------------------------------------- Fase 21: venda online, páginas públicas e ajuda */
+.alert-info { background: var(--info-soft); color: var(--info); }
+.public { background: var(--bg); min-height: 100vh; display: flex; flex-direction: column; }
+.public-wrap { width: 100%; max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+.public-top { background: var(--surface); border-bottom: 1px solid var(--border); }
+.public-top__inner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 64px; }
+.public-top__brand { display: inline-flex; align-items: center; gap: .6rem; }
+.public-top__brand .wordmark { height: 18px; width: auto; }
+.public-main { flex: 1; padding-top: 2rem; padding-bottom: 3rem; }
+.public-foot { border-top: 1px solid var(--border); background: var(--surface); padding: 1.1rem 0; font-size: .85rem; color: var(--text-2); }
+.public-foot .row { gap: 1rem; }
+.public-hero { text-align: center; max-width: 760px; margin: 0 auto 2rem; }
+.public-hero h1 { font-size: clamp(1.6rem, 4vw, 2.3rem); margin-bottom: .6rem; }
+.public-hero p { color: var(--text-2); font-size: 1.05rem; }
+.cycle-toggle { display: inline-flex; gap: .25rem; padding: .25rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); margin-top: 1rem; }
+.cycle-toggle label { padding: .4rem 1rem; border-radius: 999px; cursor: pointer; font-weight: 500; }
+.cycle-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.cycle-toggle label:has(input:checked) { background: var(--primary); color: var(--primary-ink); }
+.cycle-toggle label:has(input:focus-visible) { outline: 2px solid var(--primary); outline-offset: 2px; }
+.pricing { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem; align-items: stretch; }
+.plan { position: relative; padding: 1.4rem; display: flex; flex-direction: column; gap: .5rem; }
+.plan h2 { margin: 0; }
+.plan--featured { border: 2px solid var(--primary); box-shadow: var(--shadow-lg); }
+.plan__tag { position: absolute; top: -.7rem; right: 1rem; }
+.plan__price strong { font-size: 2rem; letter-spacing: -.02em; }
+.plan__price span { color: var(--text-2); margin-left: .2rem; }
+.plan__trial { color: var(--success); font-weight: 600; margin: 0; }
+.plan__list { list-style: none; padding: 0; margin: .5rem 0 1rem; flex: 1; }
+.plan__list li { padding: .35rem 0 .35rem 1.5rem; position: relative; border-bottom: 1px dashed var(--border); }
+.plan__list li::before { content: '✓'; position: absolute; left: 0; color: var(--success); font-weight: 700; }
+.plan__list li.is-off { color: var(--text-3); text-decoration: line-through; }
+.plan__list li.is-off::before { content: '–'; color: var(--text-3); }
+.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .4rem 1rem; padding-left: 1.1rem; }
+.signup { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 1.5rem; align-items: start; }
+.signup fieldset { border: 0; margin: 0; min-width: 0; }
+.signup fieldset.card__body { padding: 1.25rem 1.4rem; }
+.signup fieldset + fieldset { border-top: 1px solid var(--border); }
+.signup legend { padding: 0; margin-bottom: .25rem; float: left; width: 100%; }
+.signup legend h2 { font-size: 1.05rem; margin: 0; }
+.signup__aside { position: sticky; top: 1rem; }
+.signup__aside ol { padding-left: 1.1rem; }
+.hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+.legal { max-width: 860px; margin: 0 auto; }
+.legal h2 { font-size: 1.1rem; margin-top: 1.5rem; }
+.legal li { margin-bottom: .3rem; }
+.help-group { font-size: 1.05rem; margin: 0 0 .75rem; }
+.help-video { overflow: hidden; }
+.help-video__player { position: relative; aspect-ratio: 16 / 9; background: #0b1324; }
+.help-video__player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.help-video h3 { font-size: 1rem; margin: 0 0 .25rem; }
+.help-admin { border-top: 1px solid var(--border); }
+.help-admin summary { padding: .8rem 1.15rem; cursor: pointer; display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+.chips a.badge { text-decoration: none; }
+@media (max-width: 900px) {
+  .signup { grid-template-columns: 1fr; }
+  .signup__aside { position: static; }
+}

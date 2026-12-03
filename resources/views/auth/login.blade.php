@@ -20,5 +20,8 @@
         <button type="submit" class="btn btn-brand btn-block mt-1">Entrar</button>
     </form>
 
+    @if (config('wsfacilitsaude.signup.enabled'))
+        <p class="mt-2 small">Ainda não é cliente? <a href="{{ route('public.plans') }}">Conheça os planos e teste grátis</a></p>
+    @endif
     <p class="small muted mt-3">Acesso protegido e auditado. Tentativas inválidas repetidas bloqueiam a conta temporariamente.</p>
 @endsection

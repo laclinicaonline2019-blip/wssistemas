@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Web\DashboardController;
+use App\Http\Controllers\Web\LegalController;
 use App\Http\Controllers\Web\UtilityController;
 use App\Modules\Ai\Http\Controllers\AiConfigWebController;
 use App\Modules\Ai\Http\Controllers\AiMediaWebController;
@@ -21,6 +22,8 @@ use App\Modules\Finance\Http\Controllers\Web\FinanceWebController;
 use App\Modules\Finance\Http\Controllers\Web\PayableWebController;
 use App\Modules\Finance\Http\Controllers\Web\ReceivableWebController;
 use App\Modules\Finance\Http\Controllers\Web\TransactionWebController;
+use App\Modules\Help\Http\Controllers\HelpWebController;
+use App\Modules\Help\Http\Controllers\PlatformTutorialController;
 use App\Modules\Identity\Http\Controllers\Web\AccountController;
 use App\Modules\Identity\Http\Controllers\Web\LoginController;
 use App\Modules\Identity\Http\Controllers\Web\RoleWebController;
@@ -38,6 +41,7 @@ use App\Modules\Payments\Http\Controllers\Web\GatewayWebController;
 use App\Modules\Payments\Http\Controllers\Web\SplitWebController;
 use App\Modules\Platform\Http\Controllers\Web\CompanySettingsWebController;
 use App\Modules\Platform\Http\Controllers\Web\PlatformWebController;
+use App\Modules\Platform\Http\Controllers\Web\SignupController;
 use App\Modules\Portal\Http\Controllers\PortalAccessWebController;
 use App\Modules\Portal\Http\Controllers\PortalAuthController;
 use App\Modules\Portal\Http\Controllers\PortalController;
@@ -79,6 +83,13 @@ Route::prefix('portal/{clinic}')->middleware(ResolvePortalTenant::class)->name('
         Route::put('meus-dados/senha', [PortalController::class, 'password'])->middleware('throttle:10,1')->name('password');
     });
 });
+
+// ---------------------------------------------------------------- Venda online e textos legais (Fase 21)
+Route::get('planos', [SignupController::class, 'plans'])->name('public.plans');
+Route::get('contratar', [SignupController::class, 'show'])->middleware('guest')->name('public.signup');
+Route::post('contratar', [SignupController::class, 'store'])->middleware(['guest', 'throttle:signup'])->name('public.signup.store');
+Route::get('termos-de-uso', [LegalController::class, 'terms'])->name('legal.terms');
+Route::get('politica-de-privacidade', [LegalController::class, 'privacy'])->name('legal.privacy');
 
 // ---------------------------------------------------------------- Autenticação
 Route::middleware('guest')->group(function () {
@@ -426,6 +437,7 @@ Route::middleware(['auth', 'tenant', '2fa.enrolled'])->group(function () {
         Route::put('atendimento-ia', [AiConfigWebController::class, 'save'])->name('ai.save');
         Route::post('atendimento-ia/testar', [AiConfigWebController::class, 'test'])->middleware('throttle:6,1')->name('ai.test');
     });
+    Route::get('ajuda', [HelpWebController::class, 'index'])->name('help.index');
     Route::get('notificacoes', [NotificationWebController::class, 'index'])->name('notifications.index');
     Route::get('notificacoes/{notification}', [NotificationWebController::class, 'open'])->name('notifications.open');
     Route::post('notificacoes/lidas', [NotificationWebController::class, 'readAll'])->name('notifications.read_all');
@@ -456,6 +468,10 @@ Route::middleware(['auth', 'platform', '2fa.enrolled'])->prefix('plataforma')->n
     Route::post('assinaturas/{company}/prorrogar-teste', [PlatformBillingController::class, 'extendTrial'])->name('billing.trial');
     Route::post('faturas/{invoice}/pagamento-manual', [PlatformBillingController::class, 'manualPayment'])->name('billing.manual');
     Route::post('faturas/{invoice}/cancelar', [PlatformBillingController::class, 'void'])->name('billing.void');
+    Route::get('tutoriais', [PlatformTutorialController::class, 'index'])->name('tutorials.index');
+    Route::post('tutoriais', [PlatformTutorialController::class, 'store'])->name('tutorials.store');
+    Route::put('tutoriais/{video}', [PlatformTutorialController::class, 'update'])->name('tutorials.update');
+    Route::delete('tutoriais/{video}', [PlatformTutorialController::class, 'destroy'])->name('tutorials.destroy');
     Route::get('bases-clinicas', [ClinicalCatalogController::class, 'index'])->name('catalog.index');
     Route::post('bases-clinicas/cid', [ClinicalCatalogController::class, 'importCid'])->name('catalog.cid');
     Route::post('bases-clinicas/medicamentos', [ClinicalCatalogController::class, 'importMedications'])->name('catalog.medications');

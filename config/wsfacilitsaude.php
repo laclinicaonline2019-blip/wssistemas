@@ -16,6 +16,29 @@ return [
     // Token do instalador web (/instalar). Mínimo 16 caracteres; vazio = instalador desativado.
     'install_token' => env('INSTALL_TOKEN'),
 
+    // Contratação online (Fase 21): página pública de planos (/planos) e cadastro da clínica (/contratar).
+    // A clínica nasce em teste grátis no plano escolhido; a fatura sai sozinha antes do fim do teste.
+    'signup' => [
+        'enabled' => (bool) env('SIGNUP_ENABLED', true),
+        // Cadastros aceitos por IP por hora (além do limite por minuto).
+        'per_ip_per_hour' => (int) env('SIGNUP_PER_IP_PER_HOUR', 5),
+        // Formulário enviado em menos de N segundos = robô.
+        'min_seconds' => (int) env('SIGNUP_MIN_SECONDS', 3),
+        // E-mail da equipe que recebe aviso de cada nova clínica (opcional).
+        'notify_email' => env('SIGNUP_NOTIFY_EMAIL'),
+    ],
+
+    // Termos de uso e política de privacidade (Fase 21). Ao mudar o texto, mude a versão:
+    // cada clínica guarda a versão que aceitou, quando e de qual IP.
+    'legal' => [
+        'terms_version' => env('TERMS_VERSION', '2026-12'),
+        'company_name' => env('LEGAL_COMPANY_NAME'),
+        'company_document' => env('LEGAL_COMPANY_DOCUMENT'),
+        'contact_email' => env('LEGAL_CONTACT_EMAIL'),
+        'dpo_email' => env('LEGAL_DPO_EMAIL'),
+        'city' => env('LEGAL_CITY'),
+    ],
+
     // Portal do paciente (Fase 10).
     'portal' => [
         'activation_ttl_hours' => (int) env('PORTAL_ACTIVATION_TTL_HOURS', 72),

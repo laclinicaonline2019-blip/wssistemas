@@ -2,7 +2,8 @@
 
 @section('content')
 <div class="page-head">
-    <div><h1>{{ $company->trade_name }}</h1><p>{{ $company->legal_name }} · CNPJ {{ $company->document }} · @include('platform._status', ['status' => $company->status])</p></div>
+    <div><h1>{{ $company->trade_name }}</h1><p>{{ $company->legal_name }} · CNPJ {{ $company->document }} · @include('platform._status', ['status' => $company->status])</p>
+        <p class="small">Origem: {{ $company->signup_source === 'online' ? 'contratação online' : 'cadastro pela plataforma' }}@if ($company->terms_accepted_at) · Termos v{{ $company->terms_version }} aceitos em {{ $company->terms_accepted_at->timezone('America/Sao_Paulo')->format('d/m/Y H:i') }} (IP {{ $company->terms_accepted_ip }})@endif</p></div>
     <div class="row"><a class="btn" href="{{ route('platform.billing.company', $company) }}">Assinatura e faturas</a><a class="btn" href="{{ route('platform.companies.index') }}">Voltar</a></div>
 </div>
 
