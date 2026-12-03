@@ -190,6 +190,7 @@ Route::middleware(['auth', 'tenant', '2fa.enrolled'])->group(function () {
         Route::post('bloqueios', [ScheduleConfigWebController::class, 'storeBlock'])->middleware('permission:agenda.configurar')->name('blocks.store');
         Route::delete('bloqueios/{block}', [ScheduleConfigWebController::class, 'destroyBlock'])->middleware('permission:agenda.configurar')->name('blocks.destroy');
         Route::get('{appointment}', [AgendaWebController::class, 'show'])->middleware('permission:agenda.visualizar')->name('show');
+        Route::get('{appointment}/comprovante', [AgendaWebController::class, 'voucher'])->middleware('permission:agenda.visualizar')->name('voucher');
         Route::post('{appointment}/{action}', [AgendaWebController::class, 'action'])->whereIn('action', ['confirm', 'cancel', 'no-show', 'arrive', 'reschedule'])->name('action');
     });
 
@@ -214,6 +215,7 @@ Route::middleware(['auth', 'tenant', '2fa.enrolled'])->group(function () {
         Route::post('senhas/{ticket}/{action}', [QueueWebController::class, 'action'])->middleware('permission:fila.gerenciar')->whereIn('action', ['call', 'recall', 'start', 'finish', 'skip', 'transfer'])->name('action');
         Route::get('painel', [QueueWebController::class, 'panelSettings'])->middleware('permission:fila.painel')->name('panel');
         Route::put('painel', [QueueWebController::class, 'updatePanel'])->middleware('permission:fila.painel')->name('panel.update');
+        Route::put('totem', [QueueWebController::class, 'updateKiosk'])->middleware('permission:fila.painel')->name('kiosk.update');
     });
 
     // Fase 5 — área do médico, prontuário, triagem e bases clínicas

@@ -4,6 +4,7 @@
 <div class="page-head">
     <div><h1>{{ $report->title }}</h1><p>{{ $info[3] }}</p></div>
     <div class="row">
+        <a class="btn btn-sm btn-primary" href="{{ route('reports.show', [$key] + array_filter($f) + ['format' => 'print']) }}" target="_blank" rel="noopener">Imprimir</a>
         @foreach (['pdf' => 'PDF', 'xlsx' => 'Excel', 'csv' => 'CSV'] as $fmt => $label)
             <a class="btn btn-sm" href="{{ route('reports.show', [$key] + array_filter($f) + ['format' => $fmt]) }}">{{ $label }}</a>
         @endforeach

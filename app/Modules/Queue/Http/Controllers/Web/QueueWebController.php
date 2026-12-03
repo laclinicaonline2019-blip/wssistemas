@@ -151,6 +151,37 @@ class QueueWebController extends Controller
         return back()->with('success', 'Painel de chamadas atualizado.');
     }
 
+    /** Totem de autoatendimento da unidade: liga/desliga, tipos de senha oferecidos e endereço secreto. */
+    public function updateKiosk(Request $request): RedirectResponse
+    {
+        $branch = $this->branch($request);
+        $data = $request->validate([
+            'types' => ['required', 'array', 'min:1'],
+            'types.*' => [Rule::in(array_keys($this->queue->types()))],
+            'return_seconds' => ['required', 'integer', 'min:3', 'max:30'],
+        ], [], ['types' => 'tipos de senha']);
+
+        $settings = $branch->settings ?? [];
+        $kiosk = $settings['kiosk'] ?? [];
+        $kiosk = array_merge($kiosk, [
+            'enabled' => $request->boolean('enabled'),
+            'types' => array_values(array_unique($data['types'])),
+            'return_seconds' => (int) $data['return_seconds'],
+        ]);
+
+        if ($request->boolean('rotate_token') || empty($kiosk['token'])) {
+            if (! empty($kiosk['token'])) {
+                Cache::forget(KioskController::cacheKey($kiosk['token']));
+            }
+            $kiosk['token'] = Str::random(40);
+        }
+
+        $settings['kiosk'] = $kiosk;
+        $branch->update(['settings' => $settings]);
+
+        return back()->with('success', $kiosk['enabled'] ? 'Totem de autoatendimento atualizado.' : 'Totem de autoatendimento desligado.');
+    }
+
     private function branch(Request $request): Branch
     {
         $query = Branch::query()->active()->accessible($this->context->allowedBranchIds());

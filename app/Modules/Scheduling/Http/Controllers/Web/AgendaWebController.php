@@ -12,6 +12,7 @@ use App\Modules\Finance\Models\Receivable;
 use App\Modules\Insurance\Models\Guide;
 use App\Modules\Organization\Models\Branch;
 use App\Modules\Patients\Models\Patient;
+use App\Modules\Platform\Models\Company;
 use App\Modules\Queue\Services\QueueService;
 use App\Modules\Scheduling\Http\Requests\BookAppointmentRequest;
 use App\Modules\Scheduling\Models\Appointment;
@@ -117,6 +118,20 @@ class AgendaWebController extends Controller
             'guide' => $appointment->payer_type === 'insurance' ? Guide::query()->where('appointment_id', $appointment->id)->first() : null,
             'ticketTypes' => app(QueueService::class)->types(),
             'suggestedType' => app(QueueService::class)->suggestType($appointment),
+        ]);
+    }
+
+    /** Comprovante de agendamento para entregar ao paciente (térmica ou A4). */
+    public function voucher(Request $request, Appointment $appointment): View
+    {
+        $this->ensureAccessible($appointment);
+        $appointment->load(['branch', 'doctor', 'patient', 'service', 'room', 'insurance']);
+        $company = Company::query()->findOrFail($appointment->company_id);
+
+        return view('agenda.voucher', [
+            'a' => $appointment, 'company' => $company, 'branch' => $appointment->branch,
+            'format' => in_array($request->query('format'), ['a4', 'thermal'], true) ? $request->query('format') : 'thermal',
+            'thermalWidth' => (int) $company->setting('print.thermal_width_mm', 80),
         ]);
     }
 

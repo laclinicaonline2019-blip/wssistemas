@@ -81,7 +81,7 @@
         @endif
 
         <div class="sidebar__footer">
-            {{ config('wsfacilitsaude.brand.name') }} · v{{ config('app.version', '1.3.0') }}<br>
+            {{ config('wsfacilitsaude.brand.name') }} · v{{ config('app.version', '1.4.0') }}<br>
             Ambiente: {{ config('wsfacilitsaude.stage') }}
         </div>
     </aside>

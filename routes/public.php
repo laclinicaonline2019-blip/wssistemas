@@ -5,6 +5,7 @@ use App\Modules\Documents\Http\Controllers\Web\DocumentValidationController;
 use App\Modules\Messaging\Http\Controllers\WhatsAppWebhookController;
 use App\Modules\Payments\Http\Controllers\Web\PublicPaymentController;
 use App\Modules\Payments\Http\Controllers\Web\WebhookController;
+use App\Modules\Queue\Http\Controllers\Web\KioskController;
 use App\Modules\Queue\Http\Controllers\Web\PanelController;
 use Illuminate\Support\Facades\Route;
 
@@ -14,6 +15,13 @@ use Illuminate\Support\Facades\Route;
 */
 Route::get('painel/{token}', [PanelController::class, 'show'])->name('panel.show');
 Route::get('painel/{token}/estado', [PanelController::class, 'state'])->name('panel.state');
+
+// Totem de autoatendimento: o paciente tira a senha na chegada (endereço secreto da unidade).
+Route::middleware('throttle:60,1')->group(function () {
+    Route::get('totem/{token}', [KioskController::class, 'show'])->name('kiosk.show');
+    Route::post('totem/{token}/senha', [KioskController::class, 'issue'])->middleware('throttle:20,1')->name('kiosk.issue');
+    Route::get('totem/{token}/senha/{ticket}', [KioskController::class, 'ticket'])->where('ticket', '[0-9A-Za-z]{26}')->name('kiosk.ticket');
+});
 
 // Validação pública de documentos médicos (QR Code impresso no rodapé).
 Route::middleware('throttle:30,1')->group(function () {

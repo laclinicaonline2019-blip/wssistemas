@@ -37,9 +37,11 @@ class QueueService
     /**
      * Emite uma senha. Numeração por unidade + dia (fuso da unidade) + tipo, sem colisão em concorrência.
      *
+     * $actor null = emitida pelo totem de autoatendimento (o próprio paciente, na chegada).
+     *
      * @param  array{branch_id: string, type: string, appointment_id?: ?string, patient_id?: ?string, doctor_id?: ?string, room_id?: ?string, notes?: ?string}  $data
      */
-    public function issue(User $actor, array $data): QueueTicket
+    public function issue(?User $actor, array $data): QueueTicket
     {
         $type = $this->types()[$data['type']] ?? throw new BusinessRuleViolation('Tipo de senha inválido.', 'invalid_ticket_type');
         $branch = $this->branch($data['branch_id']);
@@ -66,7 +68,7 @@ class QueueService
                 'is_priority' => $type['priority'],
                 'status' => 'waiting',
                 'arrived_at' => now(),
-                'created_by' => $actor->id,
+                'created_by' => $actor?->id,
                 'notes' => $data['notes'] ?? null,
             ]);
         });

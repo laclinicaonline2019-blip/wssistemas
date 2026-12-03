@@ -111,6 +111,14 @@ class ReportsTest extends TestCase
         $this->assertStringStartsWith('%PDF', $pdf->getContent());
         $this->assertSame(3, DB::table('audit_logs')->where('action', 'report.exported')->count());
 
+        // Impressão direta: página pronta para a impressora, com o mesmo conteúdo e trilha de auditoria.
+        $this->actingAs($admin)->get(route('reports.show', ['appointments'] + $q))->assertSee('format=print', false);
+        $this->actingAs($admin)->get(route('reports.show', ['appointments'] + $q + ['format' => 'print']))->assertOk()
+            ->assertSee('data-autoprint', false)->assertSee('fmt-report', false)->assertSee('Bruno Pago')->assertSee('Taxa de faltas')
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $this->actingAs($doctorUser)->get(route('reports.show', ['appointments'] + $q + ['format' => 'print']))->assertForbidden();
+        $this->assertSame(4, DB::table('audit_logs')->where('action', 'report.exported')->count());
+
         // Financeiros: por categoria, por forma, aging.
         $this->actingAs($admin)->get(route('reports.show', ['cash_by_category'] + $q))->assertOk()->assertSee('Consultas')->assertSee('R$ 500,00');
         $this->actingAs($admin)->get(route('reports.show', ['receipts_by_method'] + $q))->assertOk()->assertSee('PIX')->assertSee('100,0%');

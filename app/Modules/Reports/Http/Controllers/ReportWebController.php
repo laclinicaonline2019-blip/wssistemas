@@ -34,7 +34,7 @@ class ReportWebController extends Controller
         abort_unless($request->user()->hasPermission(ReportService::REPORTS[$key][2]), 403);
         $f = $request->validate([
             'from' => ['nullable', 'date'], 'to' => ['nullable', 'date', 'after_or_equal:from'], 'branch_id' => ['nullable', 'string', 'size:26'],
-            'doctor_id' => ['nullable', 'string', 'size:26'], 'format' => ['nullable', Rule::in(['csv', 'xlsx', 'pdf'])],
+            'doctor_id' => ['nullable', 'string', 'size:26'], 'format' => ['nullable', Rule::in(['csv', 'xlsx', 'pdf', 'print'])],
         ]);
         $f['from'] ??= now(ReportService::TZ)->startOfMonth()->toDateString();
         $f['to'] ??= now(ReportService::TZ)->toDateString();
@@ -53,6 +53,10 @@ class ReportWebController extends Controller
                 'csv' => response($exporter->csv($report), 200, ['Content-Type' => 'text/csv; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'Cache-Control' => 'no-store, private']),
                 'xlsx' => response($exporter->xlsx($report), 200, ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'Cache-Control' => 'no-store, private']),
                 'pdf' => response($exporter->pdf($report, $meta), 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'Cache-Control' => 'no-store, private']),
+                'print' => response()->view('reports.print', [
+                    'report' => $report, 'meta' => $meta, 'max' => ReportExporter::PDF_MAX_ROWS, 'cell' => fn ($v, $t) => $exporter->display($v, $t),
+                    'back' => route('reports.show', [$key] + array_filter(array_diff_key($f, ['format' => 1]))),
+                ])->header('Cache-Control', 'no-store, private'),
             };
         }
 

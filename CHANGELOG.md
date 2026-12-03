@@ -2,6 +2,18 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) · versionamento semântico.
 
+## [1.4.0] — 2026-12-03 — Totem de senhas e impressão
+
+### Adicionado
+- **Totem de autoatendimento** (`/totem/{token}`): o paciente toca no tipo de atendimento, a senha sai na impressora
+  térmica e entra na fila **por ordem de chegada** (prioridade primeiro), chamada no **painel da TV** com aviso sonoro
+  e voz. Configurado em *Fila e senhas → Painel de chamadas* (tipos de senha exibidos, tempo de volta à tela inicial,
+  novo endereço). Endereço secreto, limitado por IP e bloqueado se a clínica estiver suspensa.
+- **Comprovante de agendamento** para entregar ao paciente (bobina térmica ou A4): data, hora, médico, serviço,
+  sala, unidade, protocolo e orientações.
+- **Impressão direta de relatórios** (botão *Imprimir*, folha A4 deitada), além de PDF, Excel e CSV.
+- Guia `docs/IMPRESSAO.md`: tudo o que o sistema imprime e como configurar térmica, A4 e impressão sem confirmação.
+
 ## [1.3.0] — 2026-12-03 — Fase 21: venda online
 
 ### Adicionado

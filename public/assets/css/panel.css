@@ -24,3 +24,21 @@ html, body { margin: 0; height: 100%; background: #04080f; color: #fff; font-fam
 .panel__offline { position: fixed; top: 1vh; left: 50%; transform: translateX(-50%); background: #d63b4b; padding: .8vh 2vw; border-radius: 99px; font-size: 2vh; }
 .hidden { display: none !important; }
 @media (max-aspect-ratio: 1/1) { .panel { grid-template-columns: 1fr; grid-template-rows: auto 2fr 1fr; } }
+
+/* Totem de autoatendimento — botões grandes para toque. */
+.kiosk-body { overflow: auto; }
+.kiosk { min-height: 100vh; display: flex; flex-direction: column; gap: 3vh; padding: 3vh 4vw; background: radial-gradient(1200px 600px at 0% 0%, #0f3a78 0%, transparent 60%), #04080f; }
+.kiosk__top { display: flex; align-items: center; gap: 2vw; color: #9fb0c6; font-size: 2.4vh; }
+.kiosk__top img { height: 4vh; width: auto; }
+.kiosk h1 { margin: 2vh 0 0; text-align: center; font-size: clamp(1.6rem, 4.5vh, 3rem); }
+.kiosk__options { flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2.5vh 2vw; align-content: center; }
+.kiosk__btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1vh; min-height: 22vh; padding: 3vh 2vw; border: 0; border-radius: 3vh; background: #0f2a52; color: #fff; cursor: pointer; font: inherit; box-shadow: 0 1vh 3vh rgba(0,0,0,.35); transition: transform .08s; touch-action: manipulation; }
+.kiosk__btn:active { transform: scale(.97); background: #1a6fe6; }
+.kiosk__btn:focus-visible { outline: .6vh solid #27d9cf; outline-offset: .4vh; }
+.kiosk__btn--priority { background: #0b5a57; }
+.kiosk__prefix { font-size: 9vh; font-weight: 800; line-height: 1; color: #27d9cf; }
+.kiosk__btn--priority .kiosk__prefix { color: #fff; }
+.kiosk__label { font-size: clamp(1.2rem, 3.6vh, 2.2rem); font-weight: 700; }
+.kiosk__hint { font-size: clamp(.85rem, 2vh, 1.1rem); color: #cfe9e7; max-width: 32ch; text-align: center; }
+.kiosk__foot { text-align: center; color: #9fb0c6; font-size: 2.2vh; margin: 0; }
+.kiosk__options.is-busy { opacity: .6; pointer-events: none; }

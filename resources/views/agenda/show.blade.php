@@ -15,6 +15,13 @@
             @if ($appointment->is_overbook)<span class="badge badge-warning">encaixe</span>@endif</p></div>
     <div class="row">
         @if ($appointment->ticket)<a class="btn" href="{{ route('queue.print', $appointment->ticket) }}" target="_blank" rel="noopener"><svg><use href="#i-printer"/></svg>Senha {{ $appointment->ticket->code }}</a>@endif
+        <div class="dropdown">
+            <button class="btn" type="button" data-dropdown-toggle aria-haspopup="true" aria-expanded="false"><svg><use href="#i-printer"/></svg>Comprovante</button>
+            <div class="dropdown__menu" role="menu">
+                <a role="menuitem" href="{{ route('agenda.voucher', [$appointment, 'format' => 'thermal']) }}" target="_blank" rel="noopener">Impressora térmica (recepção)</a>
+                <a role="menuitem" href="{{ route('agenda.voucher', [$appointment, 'format' => 'a4']) }}" target="_blank" rel="noopener">Folha A4</a>
+            </div>
+        </div>
         <a class="btn" href="{{ route('agenda.index', ['date' => $local->toDateString(), 'branch_id' => $bid]) }}">Agenda do dia</a>
     </div>
 </div>

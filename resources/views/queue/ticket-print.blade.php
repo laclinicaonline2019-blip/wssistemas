@@ -6,8 +6,12 @@
 <link rel="stylesheet" href="{{ asset('assets/css/print.css') }}?v={{ filemtime(public_path('assets/css/print.css')) }}">
 <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}" defer></script>
 </head>
-<body class="print-thermal print-thermal-{{ $width }}" data-autoprint>
+<body class="print-thermal print-thermal-{{ $width }}" data-autoprint @isset($returnUrl) data-return-url="{{ $returnUrl }}" data-return-after="{{ $returnAfter ?? 8 }}" @endisset>
+@isset($returnUrl)
+<div class="print-toolbar no-print"><a href="{{ $returnUrl }}">Voltar ao início</a><span>Retire sua senha impressa</span></div>
+@else
 <div class="print-toolbar no-print"><button type="button" data-print>Imprimir</button><span>Bobina {{ $width }} mm</span></div>
+@endisset
 <div class="ticket">
     <div class="t-center t-bold">{{ $company->trade_name }}</div>
     <div class="t-center t-small">{{ $branch?->name }}</div>

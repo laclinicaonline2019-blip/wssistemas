@@ -34,7 +34,7 @@ body { margin: 0; font-family: "DejaVu Sans", "Helvetica Neue", Arial, sans-seri
 .box-title { font-size: 7.5pt; font-weight: bold; text-transform: uppercase; margin-bottom: 1mm; }
 .kv { width: 100%; border-collapse: collapse; }
 .kv td { padding: .3mm 0; vertical-align: top; }
-.kv .k { width: 22mm; font-weight: bold; }
+.kv .k { width: 22mm; font-weight: bold; padding-right: 2mm; }
 
 .items { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; }
 .items td { padding: 1.5mm 0; vertical-align: top; }
@@ -103,3 +103,15 @@ body { margin: 0; font-family: "DejaVu Sans", "Helvetica Neue", Arial, sans-seri
 .sign-row .sign { flex: 1; }
 .guide-kv .k { width: 30mm; padding-right: 2mm; }
 .grid-items .r { white-space: nowrap; }
+
+/* Relatório impresso direto da tela (folha A4 deitada). */
+.fmt-report .doc { width: 297mm; min-height: 210mm; padding: 10mm 12mm; margin: 16px auto; font-size: 8.5pt; }
+.fmt-report .summary span { display: inline-block; margin-right: 6mm; }
+.report-table { width: 100%; border-collapse: collapse; margin-top: 3mm; }
+.report-table th { text-align: left; border-bottom: 1px solid #333; padding: 1.2mm 1mm; font-size: 8pt; }
+.report-table td { border-bottom: 1px solid #ddd; padding: 1mm; }
+.report-table thead { display: table-header-group; }
+.report-table tr { page-break-inside: avoid; }
+.report-table .num { text-align: right; white-space: nowrap; }
+.report-table tr.total td { font-weight: bold; border-top: 1px solid #333; }
+@media print { @page report { size: A4 landscape; } .fmt-report .doc { page: report; } }

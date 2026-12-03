@@ -472,6 +472,19 @@
   if (document.body.hasAttribute('data-autoprint')) {
     window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });
   }
+  // Totem: evita duas senhas com toque duplo.
+  document.addEventListener('submit', function (ev) {
+    if (!ev.target.hasAttribute || !ev.target.hasAttribute('data-kiosk-form')) return;
+    if (ev.target.classList.contains('is-busy')) { ev.preventDefault(); return; }
+    var btn = ev.submitter; if (btn) { var h = document.createElement('input'); h.type = 'hidden'; h.name = btn.name; h.value = btn.value; ev.target.appendChild(h); }
+    setTimeout(function () { ev.target.classList.add('is-busy'); }, 0);
+  });
+  // Totem: depois de imprimir a senha, volta sozinho para a tela inicial.
+  if (document.body.hasAttribute('data-return-url')) {
+    var back = function () { window.location.replace(document.body.getAttribute('data-return-url')); };
+    var secs = parseInt(document.body.getAttribute('data-return-after'), 10) || 8;
+    window.addEventListener('load', function () { setTimeout(back, secs * 1000); });
+  }
 
   // Máscaras simples (CNPJ, CEP, telefone) — o backend normaliza/valida.
   var masks = {
