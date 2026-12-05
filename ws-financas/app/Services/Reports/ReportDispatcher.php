@@ -2,18 +2,16 @@
 
 namespace App\Services\Reports;
 
-use App\Core\Support\Money;
 use App\Core\Tenancy\TenantContext;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Membership;
 use App\Models\ReportPreference;
 use App\Models\ReportRun;
-use App\Models\UsageCounter;
 use App\Models\User;
 use App\Models\WhatsappContact;
-use App\Models\WhatsappMessage;
 use App\Services\MailDelivery;
+use App\Services\WhatsApp\ProactiveMessenger;
 use App\Services\WhatsApp\WhatsAppClient;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -48,8 +46,8 @@ class ReportDispatcher
             ->where(fn ($q) => $q->where('via_whatsapp', true)->orWhere('via_email', true))->orderBy('account_id')->get();
         foreach ($prefs as $pref) {
             $account = Account::query()->with('subscription.plan')->find($pref->account_id);
-            if (! $account || ! $account->canWrite()) {
-                continue;   // suspenso/cancelado: sem envio
+            if (! $account || ! $account->canWrite() || $account->awaitingPayment()) {
+                continue;   // suspenso/cancelado/aguardando pagamento: sem envio
             }
             $this->ctx->runFor($account->id, function () use ($account, $pref, $kind, $from, $to, $key, &$stats, &$limit) {
                 $companies = Company::query()->where('active', true)->orderBy('name')->get()
@@ -71,7 +69,9 @@ class ReportDispatcher
                         $limit--;
                         [$status, $detail] = $this->deliver($account, $pref, $company, $channel, $kind, $from, $to);
                         $run->update(['status' => $status, 'detail' => mb_substr($detail, 0, 190)]);
-                        $stats[match ($status) { 'enviado' => 'enviados', 'ignorado' => 'ignorados', 'aguardando' => 'aguardando', default => 'falhas' }]++;
+                        $stats[match ($status) {
+                            'enviado' => 'enviados', 'ignorado' => 'ignorados', 'aguardando' => 'aguardando', default => 'falhas'
+                        }]++;
                     }
                 }
             }, null, 'system');
@@ -130,11 +130,20 @@ class ReportDispatcher
         if (! $account->feature('whatsapp')) {
             return ['ignorado', 'plano sem WhatsApp'];
         }
-        if (! $this->contact($pref)) {
+        $contact = $this->contact($pref);
+        if (! $contact) {
             return ['ignorado', 'nenhum número validado para receber'];
         }
+        // 1.1.18: com autorização expressa do cliente, sai automaticamente (janela de 24 h ou modelo aprovado)
+        $r = app(ProactiveMessenger::class)->send($contact, $account, 'relatorio', $text);
+        if ($r['status'] === 'enviado') {
+            return ['enviado', 'whatsapp automático ('.$r['detail'].')'];
+        }
+        if ($r['status'] === 'falhou') {
+            return ['falhou', $r['detail']];
+        }
 
-        // 1.1.15: sem disparo espontâneo — sai com a resposta à próxima pergunta/lançamento do cliente
+        // sem autorização ou fora da janela sem modelo: sai com a resposta à próxima pergunta/lançamento do cliente (1.1.15)
         return ['aguardando', 'entregue junto com a resposta à primeira pergunta ou lançamento do cliente'];
     }
 

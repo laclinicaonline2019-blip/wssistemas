@@ -13,6 +13,12 @@ interface BillingGateway
     /** Cria/atualiza o cliente e a assinatura recorrente no gateway; devolve [customerId, subscriptionId]. */
     public function createSubscription(Account $account, Subscription $sub, string $nextDueDate): array;
 
+    /** 1.1.18: assinatura já criada no gateway para esta assinatura local (referência externa) — evita duplicar. [customerId, subscriptionId] ou null. */
+    public function findSubscription(Subscription $sub): ?array;
+
+    /** 1.1.18: há pagamento recebido/confirmado no gateway para esta assinatura? (usado antes de excluir conta de teste) */
+    public function hasReceivedPayments(Subscription $sub): bool;
+
     public function updateSubscription(Subscription $sub, int $priceCents, string $cycle): void;
 
     public function cancelSubscription(Subscription $sub): void;

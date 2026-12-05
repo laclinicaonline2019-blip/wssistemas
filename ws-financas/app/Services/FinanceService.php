@@ -16,6 +16,7 @@ use App\Models\CostCenter;
 use App\Models\Debt;
 use App\Models\Entry;
 use App\Models\EntryPayment;
+use App\Services\Planning\Planner;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -342,7 +343,7 @@ class FinanceService
         }
         try {
             foreach (array_unique(array_filter($months)) as $m) {
-                app(\App\Services\Planning\Planner::class)->resyncAlerts($e->company, $m);
+                app(Planner::class)->resyncAlerts($e->company, $m);
             }
         } catch (\Throwable $ex) {
             report($ex);

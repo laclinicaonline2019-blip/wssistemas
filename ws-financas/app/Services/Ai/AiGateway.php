@@ -42,10 +42,34 @@ class AiGateway
     /** Chamadas desta requisição (para o simulador do painel). @var list<array> */
     public static array $trace = [];
 
-    /** Há algum fornecedor utilizável agora? */
+    /** 1.1.18: chave geral da IA EXTERNA (painel do proprietário → Inteligência Artificial). Padrão: DESLIGADA. */
+    public const EXTERNAL_KEY = 'ia.externa_ativa';
+
+    private static ?bool $external = null;
+
+    public static function externalEnabled(): bool
+    {
+        if (self::$external === null) {
+            try {
+                self::$external = self::tablesReady() && PlatformSetting::get(self::EXTERNAL_KEY, false) === true;
+            } catch (\Throwable) {
+                self::$external = false;
+            }
+        }
+
+        return self::$external;
+    }
+
+    public static function setExternal(bool $on): void
+    {
+        PlatformSetting::put(self::EXTERNAL_KEY, $on);
+        self::$external = null;
+    }
+
+    /** Há algum fornecedor utilizável agora? (1.1.18: só com a IA externa ligada no painel) */
     public function available(): bool
     {
-        return config('wsf.ai.mode') !== 'off' && $this->chain() !== [];
+        return config('wsf.ai.mode') !== 'off' && self::externalEnabled() && $this->chain() !== [];
     }
 
     /**
@@ -53,8 +77,8 @@ class AiGateway
      */
     public function chat(string $feature, ?string $accountId, ?string $system, string $user, int $maxTokens, ?array $schema = null): ?array
     {
-        if (config('wsf.ai.mode') === 'off' || $this->overDailyCap()) {
-            return null;
+        if (config('wsf.ai.mode') === 'off' || ! self::externalEnabled() || $this->overDailyCap()) {
+            return null;   // 1.1.18: IA externa desligada → o assistente funciona só com as regras próprias
         }
         $user = AiPrivacy::mask($user);
         $fallback = false;
@@ -145,6 +169,7 @@ class AiGateway
     public static function resetCache(): void
     {
         self::$tables = null;
+        self::$external = null;
     }
 
     // ------------------------------------------------------------------ interno
@@ -212,7 +237,9 @@ class AiGateway
         $text = (string) ($j['choices'][0]['message']['content'] ?? '');
 
         return ['text' => self::stripFences($text), 'input_tokens' => (int) ($j['usage']['prompt_tokens'] ?? 0), 'output_tokens' => (int) ($j['usage']['completion_tokens'] ?? 0),
-            'stop_reason' => match ($j['choices'][0]['finish_reason'] ?? null) { 'length' => 'max_tokens', 'content_filter' => 'refusal', default => 'end_turn' }];
+            'stop_reason' => match ($j['choices'][0]['finish_reason'] ?? null) {
+                'length' => 'max_tokens', 'content_filter' => 'refusal', default => 'end_turn'
+            }];
     }
 
     private function gemini(array $p, ?string $system, string $user, int $maxTokens, ?array $schema): array
@@ -233,7 +260,9 @@ class AiGateway
         $u = $j['usageMetadata'] ?? [];
 
         return ['text' => self::stripFences($text), 'input_tokens' => (int) ($u['promptTokenCount'] ?? 0), 'output_tokens' => (int) ($u['candidatesTokenCount'] ?? 0) + (int) ($u['thoughtsTokenCount'] ?? 0),
-            'stop_reason' => match ($j['candidates'][0]['finishReason'] ?? null) { 'MAX_TOKENS' => 'max_tokens', 'SAFETY', 'PROHIBITED_CONTENT' => 'refusal', default => 'end_turn' }];
+            'stop_reason' => match ($j['candidates'][0]['finishReason'] ?? null) {
+                'MAX_TOKENS' => 'max_tokens', 'SAFETY', 'PROHIBITED_CONTENT' => 'refusal', default => 'end_turn'
+            }];
     }
 
     private function anthropic(array $p, ?string $system, string $user, int $maxTokens, ?array $schema): array

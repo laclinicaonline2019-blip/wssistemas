@@ -29,29 +29,24 @@ class CadastroPrecoModalidade1117Test extends TestCase
 
     private function cadastrar(string $email, string $plan, string $cycle)
     {
-        return $this->post('/cadastro', ['person_type' => 'pj', 'name' => 'Cliente '.$email, 'admin_name' => 'Adm', 'email' => $email,
-            'password' => 'Senha@Forte123', 'password_confirmation' => 'Senha@Forte123', 'plan' => $plan, 'cycle' => $cycle, 'accept' => '1']);
+        return $this->post('/cadastro', $this->signupData(['person_type' => 'pj', 'name' => 'Cliente '.$email, 'email' => $email, 'plan' => $plan, 'cycle' => $cycle]));
     }
 
+    /** 1.1.18: a escolha do plano passou para a etapa 2 (/app/contratar), com os dois preços de cada plano vindos do banco. */
     public function test_pagina_traz_precos_mensal_e_anual_do_banco_para_planos_com_e_sem_ia(): void
     {
         $this->precosDoPainel();
-        $html = $this->get('/cadastro')->assertOk()->getContent();
+        $this->cadastrar('p@t.local', '', 'monthly')->assertRedirect(route('onboarding'));
+        $html = $this->get('/app/contratar')->assertOk()->getContent();
 
-        $this->assertStringContainsString('data-plan-prices', $html);
-        $this->assertStringContainsString('data-plan-cycle="plan"', $html);
-        // sem IA
-        $this->assertStringContainsString('data-mensal="R$ 73,45/mês" data-anual="R$ 731,11/ano"', $html);
-        // com IA
-        $this->assertStringContainsString('data-mensal="R$ 101,23/mês" data-anual="R$ 1.017,77/ano"', $html);
-        // padrão mensal: o texto visível é o mensal
-        $this->assertStringContainsString('>Profissional — sem IA — R$ 73,45/mês</option>', $html);
-        $this->assertStringContainsString('>Profissional — com inteligência artificial — R$ 101,23/mês</option>', $html);
-        // planos sem oferta de IA também têm os dois preços; plano grátis aparece como grátis
-        foreach (Plan::query()->where('active', true)->get() as $p) {
-            $this->assertStringContainsString('data-mensal="'.e($p->priceLabel('monthly')).'" data-anual="'.e($p->priceLabel('yearly')).'"', $html, $p->code);
+        // sem IA e com IA: mensal e anual, lado a lado (o CSS mostra o da modalidade escolhida)
+        $this->assertStringContainsString('<span class="p-m">R$ 73,45/mês</span><span class="p-y">R$ 731,11/ano</span>', $html);
+        $this->assertStringContainsString('<span class="p-m">R$ 101,23/mês</span><span class="p-y">R$ 1.017,77/ano</span>', $html);
+        $this->assertStringContainsString('value="profissional|ia"', $html);
+        // todos os planos de empresa ativos aparecem com os dois preços
+        foreach (Plan::forSignup('pj') as $p) {
+            $this->assertStringContainsString('<span class="p-m">'.e($p->priceLabel('monthly')).'</span><span class="p-y">'.e($p->priceLabel('yearly')).'</span>', $html, $p->code);
         }
-        // nenhum preço do seeder ficou fixo na tela do profissional
         $this->assertStringNotContainsString('R$ 69,90', $html);
         $this->assertStringNotContainsString('R$ 699,00', $html);
     }
@@ -59,12 +54,12 @@ class CadastroPrecoModalidade1117Test extends TestCase
     public function test_ao_voltar_com_anual_selecionado_a_tela_ja_mostra_os_precos_anuais(): void
     {
         $this->precosDoPainel();
-        $html = $this->withSession(['_old_input' => ['cycle' => 'yearly', 'plan' => 'profissional|ia']])->get('/cadastro')->assertOk()->getContent();
+        $this->cadastrar('y@t.local', 'profissional|ia', 'yearly')->assertRedirect(route('onboarding'));
+        $html = $this->get('/app/contratar')->assertOk()->getContent();
 
-        $this->assertStringContainsString('>Profissional — sem IA — R$ 731,11/ano</option>', $html);
-        $this->assertStringContainsString('>Profissional — com inteligência artificial — R$ 1.017,77/ano</option>', $html);
-        $this->assertStringContainsString('<option value="yearly" selected', $html);
-        $this->assertStringContainsString('<b data-plan-price-value>R$ 1.017,77/ano</b>', $html);
+        $this->assertMatchesRegularExpression('/value="yearly" id="cy-y" checked/', $html);
+        $this->assertMatchesRegularExpression('/value="profissional\|ia" required checked/', $html);
+        $this->assertSame(101777, Subscription::query()->sole()->price_cents);
     }
 
     public function test_script_atualiza_os_precos_sem_recarregar(): void
@@ -87,11 +82,12 @@ class CadastroPrecoModalidade1117Test extends TestCase
             ['d@t.local', 'profissional|ia', 'yearly', 101777],
         ];
         foreach ($casos as [$email, $plan, $cycle, $cents]) {
-            $this->cadastrar($email, $plan, $cycle)->assertRedirect();
+            $this->cadastrar($email, $plan, $cycle)->assertRedirect(route('onboarding'));
             auth()->logout();
             $sub = Subscription::query()->whereHas('account', fn ($q) => $q->where('email', $email))->sole();
             $this->assertSame($cycle, $sub->cycle, $email);
             $this->assertSame($cents, $sub->price_cents, $email);
+            $this->assertSame('pending', $sub->status, $email);
         }
     }
 

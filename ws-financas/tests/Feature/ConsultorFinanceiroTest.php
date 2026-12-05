@@ -17,6 +17,7 @@ use App\Services\WhatsApp\InboundProcessor;
 use App\Services\WhatsApp\WhatsAppClient;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -399,7 +400,7 @@ class ConsultorFinanceiroTest extends TestCase
         foreach (['entry_payments', 'financial_goals', 'goal_contributions', 'notification_logs'] as $t) {
             $this->assertTrue(Schema::hasTable($t), $t.' mantida');
         }
-        $this->assertSame(3, \Illuminate\Support\Facades\DB::table('preservado_1_1_12')->count());
+        $this->assertSame(3, DB::table('preservado_1_1_12')->count());
         $migration->up();
         $this->assertFalse(Schema::hasTable('preservado_1_1_12'));
         $this->assertSame('Pix', Entry::withoutGlobalScopes()->value('payment_method'));

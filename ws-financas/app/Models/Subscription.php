@@ -13,7 +13,7 @@ class Subscription extends Model
 {
     use HasUlids;
 
-    public const STATUS = ['trialing' => 'Em teste', 'active' => 'Ativa', 'past_due' => 'Em atraso', 'suspended' => 'Suspensa', 'canceled' => 'Cancelada'];
+    public const STATUS = ['pending' => 'Aguardando pagamento', 'trialing' => 'Em teste', 'active' => 'Ativa', 'past_due' => 'Em atraso', 'suspended' => 'Suspensa', 'canceled' => 'Cancelada'];
 
     protected $fillable = ['account_id', 'plan_id', 'cycle', 'status', 'price_cents', 'trial_ends_at', 'current_period_end', 'past_due_since',
         'cancel_at_period_end', 'gateway', 'gateway_customer_id', 'gateway_subscription_id'];

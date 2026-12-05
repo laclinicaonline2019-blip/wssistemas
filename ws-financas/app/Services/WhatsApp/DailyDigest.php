@@ -80,18 +80,53 @@ class DailyDigest
             }
         }
         if ($lines) {
-            $out[] = ['text' => '📌 *Avisos do dia* — '.$today->format('d/m')."\n\n".implode("\n\n", $lines),
-                'done' => function (bool $ok) use ($logs) {
+            $out[] = ['purpose' => 'lembrete', 'text' => '📌 *Avisos do dia* — '.$today->format('d/m')."\n\n".implode("\n\n", $lines),
+                // 1.1.18: null = não saiu agora (fora da janela/sem modelo) — libera a reserva para a próxima oportunidade
+                'done' => function (?bool $ok) use ($logs) {
                     foreach ($logs as $log) {
+                        if ($ok === null) {
+                            $log->attempts ? $log->update(['status' => 'falha']) : $log->delete();
+
+                            continue;
+                        }
                         $log->update(['status' => $ok ? 'enviado' : 'falha', 'attempts' => $log->attempts + 1, 'sent_at' => $ok ? now() : null, 'error' => $ok ? null : 'falha no envio']);
                     }
                 }];
         }
         foreach ($this->reports->pendingFor($contact, $today) as [$run, $text]) {
-            $out[] = ['text' => $text, 'done' => fn (bool $ok) => $run->update(['status' => $ok ? 'enviado' : 'aguardando', 'detail' => $ok ? 'whatsapp (junto com a resposta do cliente)' : 'falha no envio; nova tentativa na próxima interação'])];
+            $out[] = ['purpose' => 'relatorio', 'text' => $text, 'done' => fn (?bool $ok) => $ok === null ? null : $run->update(['status' => $ok ? 'enviado' : 'aguardando', 'detail' => $ok ? 'whatsapp (junto com a resposta do cliente)' : 'falha no envio; nova tentativa na próxima interação'])];
         }
 
         return $out;
+    }
+
+    /**
+     * 1.1.18 — envio AUTOMÁTICO dos avisos (lembretes de contas, vencimentos, alertas e relatórios que esperam) para o
+     * número que autorizou expressamente. Tudo passa pelo ProactiveMessenger (1ª mensagem do cliente, autorização,
+     * janela de 24 h ou modelo aprovado). O que não puder sair agora continua esperando a próxima conversa.
+     *
+     * @return array{enviados:int, aguardando:int, bloqueados:int, falhas:int}
+     */
+    public function push(Account $account, WhatsappContact $contact, CarbonImmutable $now): array
+    {
+        $stats = ['enviados' => 0, 'aguardando' => 0, 'bloqueados' => 0, 'falhas' => 0];
+        $messenger = app(ProactiveMessenger::class);
+        if ($messenger->refusal($contact, $account, 'lembrete') !== null) {
+            $stats['bloqueados']++;
+
+            return $stats;
+        }
+        foreach ($this->collect($account, $contact, $now) as $item) {
+            $r = $messenger->send($contact, $account, $item['purpose'] ?? 'lembrete', $item['text']);
+            ($item['done'])(match ($r['status']) {
+                'enviado' => true, 'falhou' => false, default => null
+            });
+            $stats[match ($r['status']) {
+                'enviado' => 'enviados', 'falhou' => 'falhas', 'bloqueado' => 'bloqueados', default => 'aguardando'
+            }]++;
+        }
+
+        return $stats;
     }
 
     /** Reserva o aviso para este número (uma vez); falha anterior é tentada de novo. */

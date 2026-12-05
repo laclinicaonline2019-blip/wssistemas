@@ -24,7 +24,9 @@
     <div class="field"><label>Nome do administrador</label><input name="admin_name" required></div>
     <div class="field"><label>Plano</label><select name="plan">@foreach ($plans as $p)<option value="{{ $p->code }}">{{ $p->name }}</option>@endforeach</select></div>
     <div class="field"><label>Ciclo</label><select name="cycle"><option value="monthly">Mensal</option><option value="yearly">Anual</option></select></div>
-    <div class="field"><label>Dias de teste grátis</label><input name="trial_days" type="number" min="0" max="365" value="{{ config('wsf.billing.trial_days') }}"></div>
+    <div class="field"><label>Cortesia (sem pagamento)</label><select name="courtesy"><option value="nao">Não — cliente paga para usar</option><option value="prazo">Por prazo (dias)</option><option value="indeterminado">Por prazo indeterminado</option></select></div>
+    <div class="field"><label>Dias de cortesia</label><input name="courtesy_days" type="number" min="1" max="3650" value="30"></div>
+    <div class="field full"><label>Motivo da cortesia</label><input name="courtesy_reason" maxlength="200"></div>
   </div>
   <div class="formacts"><button class="btn primary" type="submit">Cadastrar e enviar convite</button></div>
 </form>

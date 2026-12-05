@@ -7,6 +7,7 @@ use App\Core\Support\Money;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\Entry;
+use App\Models\Plan;
 use App\Models\UsageCounter;
 use App\Models\WhatsappContact;
 use App\Models\WhatsappMessage;
@@ -476,7 +477,7 @@ class WhatsAppIntegrationTest extends TestCase
 
         // plano sem inteligência artificial → nenhuma chamada
         [$b] = $this->makeClient('basico');
-        \App\Models\Plan::query()->where('code', 'basico')->update(['features' => json_encode(['whatsapp' => true])]);
+        Plan::query()->where('code', 'basico')->update(['features' => json_encode(['whatsapp' => true])]);
         $this->contact($b, '5521911112222');
         $before = $ai->sent;
         $this->send('paguei 22 de qwerty', '5521911112222');

@@ -6,6 +6,7 @@ use App\Core\Tenancy\TenantContextMissing;
 use App\Http\Middleware\EnsureAbility;
 use App\Http\Middleware\EnsureCanWrite;
 use App\Http\Middleware\EnsureInstalled;
+use App\Http\Middleware\EnsurePaidAccess;
 use App\Http\Middleware\EnsurePlatformAdmin;
 use App\Http\Middleware\EnsureTwoFactor;
 use App\Http\Middleware\ResolveTenant;
@@ -35,6 +36,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant' => ResolveTenant::class,
             'ability' => EnsureAbility::class,
             'can.write' => EnsureCanWrite::class,
+            'paid' => EnsurePaidAccess::class,
             'platform' => EnsurePlatformAdmin::class,
             '2fa' => EnsureTwoFactor::class,
         ]);

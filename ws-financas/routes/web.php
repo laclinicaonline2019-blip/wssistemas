@@ -7,14 +7,16 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CompanyController;
 use App\Http\Controllers\ImportController;
+use App\Http\Controllers\OnboardingController;
 use App\Http\Controllers\PageController;
+use App\Http\Controllers\PlanningController;
 use App\Http\Controllers\PrivacyController;
+use App\Http\Controllers\PublicApiController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\ReportPreferenceController;
-use App\Http\Controllers\PlanningController;
-use App\Http\Controllers\SummaryController;
 use App\Http\Controllers\SecurityController;
 use App\Http\Controllers\SignupController;
+use App\Http\Controllers\SummaryController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\WebhookController;
 use App\Http\Controllers\WhatsappController;
@@ -24,6 +26,13 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', [PageController::class, 'home'])->name('home');
 Route::get('/privacidade', [PageController::class, 'privacy'])->name('privacy');
 Route::get('/termos', [PageController::class, 'terms'])->name('terms');
+Route::get('/suporte', [PageController::class, 'support'])->name('support');
+
+// 1.1.18 — integração pública SOMENTE LEITURA para o site comercial (planos ativos, preços e limites; nada interno)
+Route::middleware('throttle:public-api')->group(function () {
+    Route::get('/api/publica/planos', [PublicApiController::class, 'plans'])->name('public.plans');
+    Route::options('/api/publica/planos', [PublicApiController::class, 'preflight']);
+});
 
 Route::middleware('guest')->group(function () {
     Route::get('/entrar', [AuthController::class, 'showLogin'])->name('login');
@@ -56,8 +65,22 @@ Route::middleware(['auth', '2fa'])->group(function () {
     Route::post('/seguranca/senha', [SecurityController::class, 'password'])->name('security.password');
 
     // ------------------------------------------------------------ painel do cliente
-    Route::prefix('app')->middleware(['tenant', 'can.write'])->group(function () {
+    Route::prefix('app')->middleware(['tenant', 'paid', 'can.write'])->group(function () {
         Route::get('/', [PageController::class, 'app'])->middleware('ability:financeiro.ver')->name('app');
+
+        // 1.1.18 — contratação em etapas (plano → WhatsApp → pagamento → liberação); acessível antes do pagamento
+        Route::prefix('contratar')->withoutMiddleware('can.write')->group(function () {
+            Route::get('/', [OnboardingController::class, 'show'])->name('onboarding');
+            Route::get('/situacao', [OnboardingController::class, 'status'])->middleware('throttle:60,1')->name('onboarding.status');
+        });
+        Route::prefix('contratar')->middleware('ability:assinatura.gerenciar')->withoutMiddleware('can.write')->group(function () {
+            Route::post('/plano', [OnboardingController::class, 'plan'])->name('onboarding.plan');
+            Route::post('/whatsapp', [OnboardingController::class, 'whatsapp'])->middleware('throttle:10,1')->name('onboarding.whatsapp');
+            Route::post('/whatsapp/novo-codigo', [OnboardingController::class, 'newCode'])->middleware('throttle:10,1')->name('onboarding.whatsapp.code');
+            Route::post('/whatsapp/pular', [OnboardingController::class, 'skipWhatsapp'])->name('onboarding.whatsapp.skip');
+            Route::post('/whatsapp/simular', [OnboardingController::class, 'simulateWhatsapp'])->middleware('throttle:10,1')->name('onboarding.whatsapp.simulate');
+            Route::post('/pagar', [OnboardingController::class, 'pay'])->middleware('throttle:10,1')->name('onboarding.pay');
+        });
         Route::post('/trocar-cliente', [PageController::class, 'switchAccount'])->name('app.switch');
 
         Route::prefix('api')->middleware('throttle:api')->group(function () {
@@ -161,6 +184,10 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::post('/clientes', [Admin\AccountController::class, 'store'])->name('accounts.store');
         Route::get('/clientes/{account}', [Admin\AccountController::class, 'show'])->name('accounts.show');
         Route::post('/clientes/{account}/acao', [Admin\AccountController::class, 'action'])->name('accounts.action');
+        Route::post('/clientes/{account}/excluir-teste', [Admin\AccountController::class, 'destroyTest'])->middleware('throttle:5,1')->name('accounts.destroy_test');
+        Route::post('/sistema/empresa', [Admin\SystemController::class, 'company'])->name('system.company');
+        Route::post('/sistema/whatsapp-modelos', [Admin\SystemController::class, 'templates'])->name('system.whatsapp_templates');
+        Route::post('/sistema/recarregar-configuracao', [Admin\SystemController::class, 'reloadConfig'])->middleware('throttle:5,1')->name('system.reload_config');
         Route::get('/planos', [Admin\PlanController::class, 'index'])->name('plans.index');
         Route::post('/planos', [Admin\PlanController::class, 'store'])->name('plans.store');
         Route::put('/planos/{plan}', [Admin\PlanController::class, 'update'])->name('plans.update');
@@ -170,6 +197,7 @@ Route::middleware(['auth', '2fa'])->group(function () {
         Route::get('/uso', [Admin\DashboardController::class, 'usage'])->name('usage');
         Route::get('/ia', [Admin\AiController::class, 'index'])->name('ai');
         Route::post('/ia/configuracao', [Admin\AiController::class, 'settings'])->name('ai.settings');
+        Route::post('/ia/externa', [Admin\AiController::class, 'external'])->name('ai.external');
         Route::post('/ia/simular', [Admin\AiController::class, 'simulate'])->middleware('throttle:30,1')->name('ai.simulate');
         Route::post('/ia/fornecedor/{code}', [Admin\AiController::class, 'saveProvider'])->where('code', '[a-z]+')->name('ai.provider');
         Route::post('/ia/fornecedor/{code}/testar', [Admin\AiController::class, 'test'])->where('code', '[a-z]+')->middleware('throttle:10,1')->name('ai.test');

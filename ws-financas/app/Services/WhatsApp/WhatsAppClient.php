@@ -2,6 +2,7 @@
 
 namespace App\Services\WhatsApp;
 
+use App\Models\WhatsappContact;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
@@ -26,6 +27,9 @@ class WhatsAppClient
 
     public const PURPOSE_RENEWAL = 'renovacao';
 
+    /** 1.1.18: mensagem automática AUTORIZADA (relatório, lembrete, aviso de vencimento ou da assinatura) — só via ProactiveMessenger */
+    public const PURPOSE_AUTO = 'automatica';
+
     /** @var list<array{to:string, type:string, body:string}> */
     public static array $sent = [];
 
@@ -39,7 +43,7 @@ class WhatsAppClient
     public static function replying(string $to, callable $fn): mixed
     {
         $prev = self::$replyingTo;
-        self::$replyingTo = \App\Models\WhatsappContact::hashPhone($to);
+        self::$replyingTo = WhatsappContact::hashPhone($to);
         try {
             return $fn();
         } finally {
@@ -54,7 +58,7 @@ class WhatsAppClient
     public static function renewing(string $to, callable $fn): mixed
     {
         $prev = self::$renewalTo;
-        self::$renewalTo = \App\Models\WhatsappContact::hashPhone($to);
+        self::$renewalTo = WhatsappContact::hashPhone($to);
         try {
             return $fn();
         } finally {
@@ -62,12 +66,28 @@ class WhatsAppClient
         }
     }
 
-    /** A proteção central: só resposta ao número em atendimento ou lembrete de renovação. */
+    /** hash do número liberado pelo ProactiveMessenger (depois de conferir validação, 1ª mensagem do cliente e autorização) */
+    private static ?string $autoTo = null;
+
+    /** Usado SOMENTE por ProactiveMessenger, depois de conferir todas as regras de comunicação. */
+    public static function authorized(string $to, callable $fn): mixed
+    {
+        $prev = self::$autoTo;
+        self::$autoTo = WhatsappContact::hashPhone($to);
+        try {
+            return $fn();
+        } finally {
+            self::$autoTo = $prev;
+        }
+    }
+
+    /** A proteção central: só resposta ao número em atendimento, lembrete de renovação ou mensagem automática autorizada. */
     public function allowed(string $to, string $purpose): bool
     {
         return match ($purpose) {
-            self::PURPOSE_REPLY => self::$replyingTo !== null && hash_equals(self::$replyingTo, \App\Models\WhatsappContact::hashPhone($to)),
-            self::PURPOSE_RENEWAL => self::$renewalTo !== null && hash_equals(self::$renewalTo, \App\Models\WhatsappContact::hashPhone($to)),
+            self::PURPOSE_REPLY => self::$replyingTo !== null && hash_equals(self::$replyingTo, WhatsappContact::hashPhone($to)),
+            self::PURPOSE_RENEWAL => self::$renewalTo !== null && hash_equals(self::$renewalTo, WhatsappContact::hashPhone($to)),
+            self::PURPOSE_AUTO => self::$autoTo !== null && hash_equals(self::$autoTo, WhatsappContact::hashPhone($to)),
             default => false,
         };
     }
@@ -157,6 +177,33 @@ class WhatsAppClient
      *
      * @return list<array{item:string, ok:bool, info:string}>
      */
+    /**
+     * 1.1.18 — por que está em "mock"? Só LÊ o .env (nada é gravado): o modo vem de WHATSAPP_MODE; sem a linha (ou com
+     * outro valor) o padrão é mock. Com a configuração em cache (bootstrap/cache/config.php), o .env só vale depois de
+     * "Recarregar configurações".
+     */
+    public static function modeDiagnosis(): string
+    {
+        $file = base_path('.env');
+        $line = null;
+        if (is_readable($file)) {
+            foreach ((array) @file($file, FILE_IGNORE_NEW_LINES) as $l) {
+                if (preg_match('/^\s*WHATSAPP_MODE\s*=\s*(.*)$/', (string) $l, $m)) {
+                    $line = trim($m[1], " \t\"'");
+                }
+            }
+        }
+        $cached = app()->configurationIsCached();
+        if ($line === null) {
+            return 'o .env não tem a linha WHATSAPP_MODE; para usar a API oficial, inclua WHATSAPP_MODE=cloud';
+        }
+        if (mb_strtolower($line) === 'cloud') {
+            return $cached ? 'o .env já tem WHATSAPP_MODE=cloud, mas a configuração está em cache (antiga): use "Recarregar configurações"' : 'o .env tem WHATSAPP_MODE=cloud mas o valor não foi carregado: use "Recarregar configurações"';
+        }
+
+        return 'o .env tem WHATSAPP_MODE='.mb_substr($line, 0, 20).'; para usar a API oficial, o valor deve ser cloud';
+    }
+
     public function configReport(): array
     {
         $secret = (string) config('services.whatsapp.app_secret');
@@ -166,7 +213,7 @@ class WhatsAppClient
         $clean = fn (string $v) => $v === trim($v, " \t\n\r\"'");
 
         return [
-            ['item' => 'Modo', 'ok' => ! $this->mock(), 'info' => $this->mock() ? 'mock (respostas NÃO são enviadas à Meta)' : 'cloud (API oficial)'],
+            ['item' => 'Modo', 'ok' => ! $this->mock(), 'info' => $this->mock() ? 'mock (respostas NÃO são enviadas à Meta) — '.self::modeDiagnosis() : 'cloud (API oficial)'],
             ['item' => 'App Secret (WHATSAPP_APP_SECRET)', 'ok' => (bool) preg_match('/^[0-9a-f]{32}$/i', $secret),
                 'info' => $secret === '' ? 'vazio — toda mensagem será recusada' : (strlen($secret).' caracteres'.($clean($secret) ? '' : ', com espaço/aspas nas pontas').(preg_match('/^[0-9a-f]{32}$/i', $secret) ? '' : ' — o App Secret da Meta tem 32 caracteres hexadecimais; confira se não colou outro valor'))],
             ['item' => 'Token de verificação (WHATSAPP_VERIFY_TOKEN)', 'ok' => $verify !== '' && $clean($verify), 'info' => $verify === '' ? 'vazio' : strlen($verify).' caracteres'],

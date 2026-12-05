@@ -66,13 +66,13 @@ class AiInterpreter
         $system = "Você é o interpretador do assistente financeiro WS Finanças em Dia (WhatsApp, português do Brasil). Extraia os campos pedidos.\n"
             ."despesa = NOVO gasto (ex.: \"abasteci e paguei 120 no pix, registre\", \"gastei 50 no almoço\", \"comprei um tênis por 89,90\");\n"
             ."receita = dinheiro recebido; pagar = marcar como paga uma conta JÁ CADASTRADA e em aberto (ex.: \"paguei a conta de luz que estava em aberto\").\n"
-            ."Na dúvida entre despesa e pagar, prefira despesa. Entenda valores por extenso (\"cento e vinte reais\" = 120; \"trinta e nove e noventa\" = 39.9), "
+            .'Na dúvida entre despesa e pagar, prefira despesa. Entenda valores por extenso ("cento e vinte reais" = 120; "trinta e nove e noventa" = 39.9), '
             ."erros de digitação, abreviações (hj, pgto, cc), datas relativas (hoje, ontem, anteontem, segunda passada) e formas de pagamento (pix, cartão, dinheiro, boleto).\n"
-            ."consulta_pagar = contas em aberto/a vencer; consulta_receber = a receber; consulta_gastos = quanto gastou; consulta_recebido = quanto recebeu; saldo; "
-            ."por_categoria; resumo = resumo do mês; economia = onde economizar/reduzir despesas/saúde financeira; maiores_gastos; comparar = comparar meses; "
+            .'consulta_pagar = contas em aberto/a vencer; consulta_receber = a receber; consulta_gastos = quanto gastou; consulta_recebido = quanto recebeu; saldo; '
+            .'por_categoria; resumo = resumo do mês; economia = onde economizar/reduzir despesas/saúde financeira; maiores_gastos; comparar = comparar meses; '
             ."relatorio; conversa = outra pergunta ou análise sobre as finanças do cliente; ajuda = como usar; desconhecido = não é sobre finanças.\n"
-            ."corrigir = alterar um lançamento JÁ registrado (valor, categoria, forma de pagamento, data, não pago) — nunca é despesa nova; "
-            ."excluir = apagar/cancelar um lançamento já registrado; listar = ver a lista completa de lançamentos; dividas = contas atrasadas, o que está devendo, contas de meses anteriores; "
+            .'corrigir = alterar um lançamento JÁ registrado (valor, categoria, forma de pagamento, data, não pago) — nunca é despesa nova; '
+            .'excluir = apagar/cancelar um lançamento já registrado; listar = ver a lista completa de lançamentos; dividas = contas atrasadas, o que está devendo, contas de meses anteriores; '
             ."posso_gastar = quanto ainda pode gastar ou se pode fazer um gasto; orcamento_consulta = limites/orçamentos; simular = o que acontece com o saldo se seguir sugestões; meta_consulta = metas de economia.\n"
             ."Use o histórico para entender perguntas complementares (ex.: \"e no mês passado?\" repete a consulta anterior com outro período).\n"
             .'Nunca invente valores: se o cliente não disse o valor, amount = null. Não responda a pergunta: só extraia os campos.';

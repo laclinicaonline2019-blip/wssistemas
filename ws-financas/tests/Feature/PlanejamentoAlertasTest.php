@@ -14,9 +14,11 @@ use App\Models\WhatsappContact;
 use App\Models\WhatsappMessage;
 use App\Services\FinanceService;
 use App\Services\Planning\Alerts;
+use App\Services\Reminders;
 use App\Services\WhatsApp\WhatsAppClient;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 /**
@@ -31,7 +33,7 @@ class PlanejamentoAlertasTest extends TestCase
     {
         parent::setUp();
         config(['services.whatsapp.alert_template' => '', 'wsf.ai.mode' => 'off', 'services.whatsapp.app_secret' => 'segredo-de-teste']);
-        \Illuminate\Support\Facades\Cache::flush();
+        Cache::flush();
         $this->travelTo(Carbon::parse('2026-12-10 10:00:00'));
     }
 
@@ -132,7 +134,7 @@ class PlanejamentoAlertasTest extends TestCase
     {
         [$a, , $c] = $this->client();
         $this->bill($a, $c, '2026-12-10', 15000, 'Internet');
-        $this->assertSame(0, app(\App\Services\Reminders::class)->send());
+        $this->assertSame(0, app(Reminders::class)->send());
         $this->assertSame([], WhatsAppClient::$sent);
         $this->send('50 padaria');
         $this->assertStringContainsString('Contas a pagar hoje', $this->bodies());
@@ -144,7 +146,8 @@ class PlanejamentoAlertasTest extends TestCase
         [$a, , $c, $contact] = $this->client();
         $this->bill($a, $c, '2026-12-01', 10000);
         $this->inAccount($a, fn () => CompanySetting::savePlanning($c->id, ['overdue_alerts' => true]));
-        $this->app->instance(WhatsAppClient::class, new class extends WhatsAppClient {
+        $this->app->instance(WhatsAppClient::class, new class extends WhatsAppClient
+        {
             public function sendText(string $to, string $text, string $purpose = self::PURPOSE_REPLY): ?string
             {
                 if (str_contains($text, 'Avisos do dia')) {

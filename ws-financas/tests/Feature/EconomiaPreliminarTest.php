@@ -2,16 +2,12 @@
 
 namespace Tests\Feature;
 
-use App\Core\Audit\AuditLogger;
 use App\Models\AiProvider;
 use App\Models\AiUsageLog;
 use App\Models\Entry;
 use App\Models\Plan;
 use App\Models\PlatformSetting;
-use App\Models\UsageCounter;
-use App\Models\User;
 use App\Models\WhatsappContact;
-use App\Models\WhatsappMessage;
 use App\Services\Ai\AiGateway;
 use App\Services\FinanceService;
 use App\Services\WhatsApp\WhatsAppClient;
@@ -110,7 +106,6 @@ class EconomiaPreliminarTest extends TestCase
     {
         return Entry::withoutGlobalScopes()->whereNull('deleted_at')->orderBy('created_at')->orderBy('id')->get();
     }
-
 
     /** As 10 despesas do teste em homologação, somando R$ 1.950,00, todas em dezembro (cliente começando: nada em novembro). */
     private function seedDecember($account, $company): void

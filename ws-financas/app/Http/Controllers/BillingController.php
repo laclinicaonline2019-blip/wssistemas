@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Core\Audit\AuditLogger;
 use App\Core\Validation\Document;
 use App\Models\Invoice;
-use App\Core\Audit\AuditLogger;
 use App\Models\Plan;
 use App\Models\PlanChangeRequest;
 use App\Models\SubscriptionEvent;
@@ -45,9 +45,18 @@ class BillingController extends Controller
         if (! empty($d['document'])) {
             $account->update(['document' => preg_replace('/\D/', '', $d['document'])]);
         }
+        if ($account->awaitingPayment()) {
+            return redirect()->route('onboarding');   // 1.1.18: antes do 1º pagamento, o plano é escolhido na contratação
+        }
         $plan = Plan::query()->where('code', $d['plan'])->where('active', true)->firstOrFail();
         $sub = $account->subscription;
         $withAi = $request->boolean('ia') && $plan->aiOffer() !== null;
+        // 1.1.18: o cliente só contrata/troca para plano e modalidade à venda (pagos). Plano gratuito/de cortesia só pelo
+        // proprietário; manter o plano atual (mesma modalidade e opção de IA) continua permitido.
+        $same = $sub && $sub->plan_id === $plan->id && $sub->cycle === $d['cycle'] && $withAi === $account->subscriptionWithAi();
+        if (! $same && ! $plan->sellsCycle($d['cycle'], $withAi)) {
+            return back()->with('error', 'Este plano/modalidade não está disponível para contratação. Escolha outro ou fale com o suporte.');
+        }
         if ($sub && $sub->gateway_subscription_id && ! in_array($sub->status, ['canceled'], true)) {
             // 1.1.7: troca de plano só com autorização expressa do cliente (o novo valor passa a ser cobrado no Asaas)
             if (($sub->plan_id !== $plan->id || $sub->cycle !== $d['cycle'] || $withAi !== $account->subscriptionWithAi()) && ! $request->boolean('consent')) {

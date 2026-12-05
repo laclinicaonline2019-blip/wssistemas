@@ -8,12 +8,15 @@ use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\AiProvider;
 use App\Models\AiUsageLog;
+use App\Models\Membership;
 use App\Models\PlatformSetting;
 use App\Services\Ai\AiCatalog;
 use App\Services\Ai\AiGateway;
+use App\Services\Assistant\Assistant;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
@@ -89,6 +92,19 @@ class AiController extends Controller
     }
 
     /** IA ligada/desligada, fornecedor principal e secundário, cotação do dólar e teto diário opcional. */
+    /**
+     * 1.1.18 — chave geral da IA EXTERNA (APIs de terceiros). Desligada por padrão: o assistente responde só pelas regras,
+     * nenhum dado sai para fornecedores de IA e os planos "com IA" deixam de ser oferecidos. A estrutura fica pronta.
+     */
+    public function external(Request $request, AuditLogger $audit): RedirectResponse
+    {
+        $request->validate(['password' => ['required', 'current_password']], ['password.current_password' => 'Senha incorreta.']);
+        AiGateway::setExternal($request->boolean('externa'));
+        $audit->log('ia.externa', null, ['ligada' => $request->boolean('externa')]);
+
+        return back()->with('ok', $request->boolean('externa') ? 'IA externa liberada. Ela só é usada se também estiver ligada na configuração abaixo e houver chave cadastrada.' : 'IA externa desligada: o assistente responde só pelas regras do sistema.');
+    }
+
     public function settings(Request $request, AuditLogger $audit): RedirectResponse
     {
         $codes = array_keys(AiCatalog::PROVIDERS);
@@ -121,18 +137,18 @@ class AiController extends Controller
         if (! $account) {
             return back()->with('error', 'Cliente não encontrado.');
         }
-        $admin = \App\Models\Membership::query()->withoutGlobalScopes()->where('account_id', $account->id)->where('role', 'admin')->where('status', 'active')->orderBy('created_at')->first();
+        $admin = Membership::query()->withoutGlobalScopes()->where('account_id', $account->id)->where('role', 'admin')->where('status', 'active')->orderBy('created_at')->first();
         AiGateway::$trace = [];
-        \Illuminate\Support\Facades\DB::beginTransaction();
+        DB::beginTransaction();
         try {
-            $r = app(\App\Services\Assistant\Assistant::class)->handle([
+            $r = app(Assistant::class)->handle([
                 'account_id' => $account->id, 'key' => 'simulador:'.$request->user()->id.':'.$account->id, 'channel' => 'whatsapp', 'role' => 'admin', 'company_ids' => null,
                 'default_company_id' => null, 'can_write' => $account->canWrite(), 'user_id' => $admin?->user_id,
             ], $d['texto']);
         } catch (\Throwable $e) {
             $r = ['reply' => 'Erro ao processar: '.class_basename($e), 'intent' => 'erro', 'entry_ids' => [], 'used_ai' => false, 'ai_reason' => 'erro'];
         } finally {
-            \Illuminate\Support\Facades\DB::rollBack();   // nada fica gravado
+            DB::rollBack();   // nada fica gravado
         }
         foreach (AiGateway::$trace as $t) {
             AiUsageLog::query()->create(['account_id' => null, 'feature' => 'simulador'] + array_diff_key($t, ['feature' => 1]));

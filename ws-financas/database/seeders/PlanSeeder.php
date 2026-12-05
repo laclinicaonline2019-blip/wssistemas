@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\Plan;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 
 /** Planos iniciais — preços, limites e recursos depois são editados no painel do proprietário. Não sobrescreve planos existentes. */
 class PlanSeeder extends Seeder
@@ -24,7 +25,7 @@ class PlanSeeder extends Seeder
         foreach ($plans as $p) {
             Plan::query()->firstOrCreate(['code' => $p['code']], $p + ['active' => true]);
         }
-        if (\Illuminate\Support\Facades\Schema::hasColumn('plans', 'kind')) {
+        if (Schema::hasColumn('plans', 'kind')) {
             self::tiers();
         }
     }

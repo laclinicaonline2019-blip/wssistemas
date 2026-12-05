@@ -7,14 +7,14 @@ use App\Core\Support\Money;
 use App\Core\Validation\Document;
 use App\Models\BankAccount;
 use App\Models\Budget;
+use App\Models\Company;
 use App\Models\CompanyCategory;
 use App\Models\CostCenter;
-use Illuminate\Validation\Rule;
-use App\Models\Company;
 use App\Services\AccountService;
 use App\Services\Billing\BillingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 
 class CompanyController extends Controller

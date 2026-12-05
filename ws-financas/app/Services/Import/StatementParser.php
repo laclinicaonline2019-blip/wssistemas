@@ -4,6 +4,7 @@ namespace App\Services\Import;
 
 use App\Core\Support\BusinessRule;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Str;
 use ZipArchive;
 
 /**
@@ -205,7 +206,7 @@ class StatementParser
     {
         $m = [];
         foreach ($r as $i => $h) {
-            $k = mb_strtolower(trim(\Illuminate\Support\Str::ascii((string) $h)));
+            $k = mb_strtolower(trim(Str::ascii((string) $h)));
             $set = function (string $key) use (&$m, $i) {
                 $m[$key] ??= $i;
             };

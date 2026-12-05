@@ -1,8 +1,21 @@
-# Checklist de publicação comercial — WS Finanças em Dia (1.1.17)
+# Checklist de publicação comercial — WS Finanças em Dia (1.1.18)
 
-Use esta lista **depois** da homologação da 1.1.17 aprovada e **antes** de liberar a venda.
+Use esta lista **depois** da homologação da 1.1.18 aprovada e **antes** de liberar a venda.
 Marque cada item. Itens com 🔧 dependem de ação fora do sistema (Meta, Asaas, Groq, HostGator).
 Nada aqui altera planos, preços ou credenciais: são conferências.
+
+## A0. Específico da 1.1.18 (contratação com pagamento antecipado)
+
+- [ ] Homologação da 1.1.18 aprovada ([RELATORIO-1.1.18.md](RELATORIO-1.1.18.md), [RELATORIO-TESTES-1.1.18.md](RELATORIO-TESTES-1.1.18.md)).
+- [ ] Conferir o SHA-256 de `ws-financas-1.1.18.zip` e `site-comercial-1.1.18.zip`; a origem deve ser "1.1.17 → 1.1.18".
+- [ ] **Sistema → Dados da empresa** preenchido: termos e política sem "[A PREENCHER]".
+- [ ] Termos e política revisados pelo jurídico (reembolso fora dos 7 dias, plano anual, carência).
+- [ ] Sua própria conta: **Clientes → (conta) → Conceder cortesia → indeterminada**.
+- [ ] 🔧 `.env` de produção com `WHATSAPP_MODE=cloud` (copie o `.env` antes); depois **Sistema → WhatsApp → Recarregar configuração**, e o painel deixa de mostrar "simulado".
+- [ ] 🔧 Modelos (templates) aprovados na Meta e informados em **Sistema → Mensagens automáticas do WhatsApp**.
+- [ ] **Planos**: só os planos à venda ativos e com preço (planos de preço zero não são vendidos).
+- [ ] **Inteligência Artificial → IA externa**: desligada (padrão) até a decisão.
+- [ ] Site: enviar `site-comercial-1.1.18.zip` (com `.htaccess`) e conferir os planos, PF/PJ, Mensal/Anual e os botões "Assine agora".
 
 ## A. Atualização e reversão (homologação → produção)
 

@@ -16,6 +16,7 @@ use App\Services\Billing\BillingService;
 use App\Services\Billing\RenewalReminders;
 use App\Services\WhatsApp\WhatsAppClient;
 use Carbon\Carbon;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -346,7 +347,8 @@ class LembretesRenovacao1115Test extends TestCase
         [$a, , $sub, $c] = $this->client();
         $this->invoice($a, $sub, '2026-12-15');
         $this->window($a, $c);
-        $stub = new class extends WhatsAppClient {
+        $stub = new class extends WhatsAppClient
+        {
             public bool $fail = true;
 
             public function sendText(string $to, string $text, string $purpose = self::PURPOSE_REPLY): ?string
@@ -416,11 +418,12 @@ class LembretesRenovacao1115Test extends TestCase
         $this->actingAs($u)->get('/admin/renovacao')->assertNotFound();   // cliente não vê o painel da plataforma
     }
 
-    public function test_agenda_so_tem_a_rotina_de_renovacao_como_envio_espontaneo(): void
+    /** 1.1.18: além da renovação, a rotina de alertas envia — só a quem enviou a 1ª mensagem e autorizou (ProactiveMessenger). */
+    public function test_agenda_so_tem_rotinas_de_envio_autorizado(): void
     {
-        $cmds = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())->map(fn ($e) => (string) $e->command)->implode("\n");
+        $cmds = collect(app(Schedule::class)->events())->map(fn ($e) => (string) $e->command)->implode("\n");
         $this->assertStringContainsString('wsf:renovacao', $cmds);
-        $this->assertStringNotContainsString('wsf:alertas', $cmds);
+        $this->assertStringContainsString('wsf:alertas', $cmds);
         $this->assertStringNotContainsString('wsf:reminders', $cmds);
         $this->artisan('wsf:renovacao')->assertSuccessful();
     }

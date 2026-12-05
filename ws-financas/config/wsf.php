@@ -7,6 +7,9 @@
 */
 
 return [
+    // 1.1.18 — site comercial que pode ler a API pública de planos (CORS). Separe por vírgula.
+    'site_origins' => array_values(array_filter(array_map('trim', explode(',', (string) env('WSF_SITE_ORIGINS', 'https://wsfinancasemdia.com.br,https://www.wsfinancasemdia.com.br'))))),
+
     'brand' => [
         'name' => env('WSF_BRAND_NAME', 'WS Finanças em Dia'),
         'slogan' => 'Seu dinheiro em dia.',

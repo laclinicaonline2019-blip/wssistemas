@@ -6,10 +6,12 @@ use App\Core\Support\Money;
 use App\Core\Support\Months;
 use App\Models\Budget;
 use App\Models\Company;
+use App\Models\CompanySetting;
 use App\Models\CostCenter;
 use App\Models\Entry;
 use App\Services\Assistant\AiInterpreter;
 use App\Services\CategoryGuesser;
+use App\Services\Planning\Planner;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -218,7 +220,7 @@ class PeriodReport
         if (! config('wsf.reports.ai_text') || ! $this->ai->available()) {
             return $insights;
         }
-        $prompt = "Reescreva as recomendações financeiras abaixo em português do Brasil, em tom acolhedor e direto, uma por linha, começando cada linha com o mesmo emoji. "
+        $prompt = 'Reescreva as recomendações financeiras abaixo em português do Brasil, em tom acolhedor e direto, uma por linha, começando cada linha com o mesmo emoji. '
             ."Use SOMENTE os números que já aparecem no texto, sem criar valores, porcentagens ou promessas de economia garantida. Não acrescente recomendações.\n\n".implode("\n", $insights);
         $text = $this->ai->analysis($accountId, $prompt);
         if (! $text) {
@@ -266,11 +268,11 @@ class PeriodReport
      */
     public function goalWarnings(Company $company, ?string $category, CarbonImmutable $date): array
     {
-        $prefs = \App\Models\CompanySetting::planningFor($company->id);
+        $prefs = CompanySetting::planningFor($company->id);
         if (! $prefs['budget_alerts']) {
             return [];
         }
-        $planner = app(\App\Services\Planning\Planner::class);
+        $planner = app(Planner::class);
         $warn = [];
         foreach (['mes' => [$date->startOfMonth(), $date->endOfMonth()->startOfDay()], 'semana' => [$date->startOfWeek(CarbonImmutable::MONDAY), $date->endOfWeek(CarbonImmutable::SUNDAY)->startOfDay()]] as $period => [$from, $to]) {
             $budgets = ($period === 'mes'

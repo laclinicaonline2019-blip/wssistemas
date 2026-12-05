@@ -83,6 +83,19 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
 
+## Atualização 1.1.18 (contratação com pagamento antecipado) — homologação
+
+1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.18.zip` ("Pacote válido: 1.1.17 → 1.1.18"). A migração só cria 5 tabelas novas; `.env`, chaves, planos, preços e lançamentos não mudam.
+2. Mantenha `BILLING_MODE=mock`, ou use o Asaas **sandbox** com chave de sandbox. Nunca use credenciais de produção na homologação.
+3. Em janela anônima, pelo celular: **Assine agora → Criar minha conta (PF ou PJ) → plano mensal/anual → Ativar meu WhatsApp** (envie a mensagem com o código) **→ Ir para o pagamento**.
+   - Antes de pagar, confira que `/app` volta para a contratação e que o WhatsApp só orienta o pagamento.
+4. Confirme o pagamento:
+   - pelo sandbox do Asaas;
+   - ou com **Proprietário → Clientes → (conta) → Faturas → Baixa manual**.
+
+   A tela muda sozinha para "Acesso liberado".
+5. Roteiro completo, configurações manuais e reversão: [RELATORIO-1.1.18.md](RELATORIO-1.1.18.md), seções 3 e 4. Resultados: [RELATORIO-TESTES-1.1.18.md](RELATORIO-TESTES-1.1.18.md).
+
 ## Atualização 1.1.17 (preço por modalidade no cadastro) — homologação
 
 1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.17.zip` ("Pacote válido: 1.1.16 → 1.1.17"). Não há migração; nenhuma chave, configuração, plano, preço ou lançamento é alterado.

@@ -4,10 +4,12 @@ namespace App\Http\Controllers\Admin;
 
 use App\Core\Audit\AuditLogger;
 use App\Core\Support\Money;
-use App\Http\Controllers\Controller;
 use App\Core\Tenancy\TenantContext;
+use App\Http\Controllers\Controller;
 use App\Models\Plan;
+use App\Models\PlanAiPrice;
 use App\Models\PlanChangeRequest;
+use App\Services\Ai\AiGateway;
 use Database\Seeders\PlanSeeder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -64,10 +66,10 @@ class PlanController extends Controller
     /** Preço COM IA (1.1.9). Vazio/0 = grátis; desmarcado = plano sem opção de IA separada. */
     private function saveAi(Request $request, Plan $plan, AuditLogger $audit): void
     {
-        if (! \App\Services\Ai\AiGateway::tablesReady() || ! $request->has('ai_offered')) {
+        if (! AiGateway::tablesReady() || ! $request->has('ai_offered')) {
             return;
         }
-        $row = \App\Models\PlanAiPrice::query()->firstOrNew(['plan_id' => $plan->id]);
+        $row = PlanAiPrice::query()->firstOrNew(['plan_id' => $plan->id]);
         $row->fill(['offered' => $request->boolean('ai_offered'), 'price_monthly_cents' => Money::parse((string) $request->input('ai_price_monthly')) ?? 0,
             'price_yearly_cents' => Money::parse((string) $request->input('ai_price_yearly')) ?? 0])->save();
         $audit->log('plano.preco_ia', $plan, ['oferece' => $row->offered, 'mensal' => $row->price_monthly_cents, 'anual' => $row->price_yearly_cents]);

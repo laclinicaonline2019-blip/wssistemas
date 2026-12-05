@@ -334,6 +334,8 @@ class RenewalReminders
             }
         }
 
-        return match ($status) { 'enviado' => 'enviados', 'falha' => 'falhas', default => 'ignorados' };
+        return match ($status) {
+            'enviado' => 'enviados', 'falha' => 'falhas', default => 'ignorados'
+        };
     }
 }

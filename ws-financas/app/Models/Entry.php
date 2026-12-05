@@ -5,10 +5,13 @@ namespace App\Models;
 use App\Core\Finance\EffectiveScope;
 use App\Core\Support\DateOnly;
 use App\Core\Tenancy\BelongsToAccount;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 /** Lançamento: receita ou despesa de uma empresa. */
 class Entry extends Model
@@ -29,7 +32,7 @@ class Entry extends Model
     }
 
     /** Inclui despesas pendentes/rejeitadas (telas e rotinas de aprovação). */
-    public static function withPending(): \Illuminate\Database\Eloquent\Builder
+    public static function withPending(): Builder
     {
         return static::query()->withoutGlobalScope(EffectiveScope::class);
     }
@@ -42,10 +45,10 @@ class Entry extends Model
      *    exatamente como antes. Assim nada do histórico muda de mês, e nada é contado duas vezes.
      * Competência (o mês a que a conta pertence) e vencimento continuam guardados e usados nos relatórios por categoria.
      */
-    public function scopePaidInMonth(\Illuminate\Database\Eloquent\Builder $q, string $month): \Illuminate\Database\Eloquent\Builder
+    public function scopePaidInMonth(Builder $q, string $month): Builder
     {
         $from = $month.'-01';
-        $to = \Carbon\CarbonImmutable::parse($from)->endOfMonth()->toDateString();
+        $to = CarbonImmutable::parse($from)->endOfMonth()->toDateString();
         $paidLater = function ($sub) {
             $sub->selectRaw('1')->from('entry_payments')
                 ->where(fn ($w) => $w->whereColumn('entry_payments.entry_id', 'entries.id')->orWhereColumn('entry_payments.paid_entry_id', 'entries.id'));
@@ -62,7 +65,7 @@ class Entry extends Model
         if ($this->type !== 'despesa' || ! $this->paid) {
             return null;
         }
-        $hasPayment ??= \Illuminate\Support\Facades\DB::table('entry_payments')->where('entry_id', $this->id)->orWhere('paid_entry_id', $this->id)->exists();
+        $hasPayment ??= DB::table('entry_payments')->where('entry_id', $this->id)->orWhere('paid_entry_id', $this->id)->exists();
 
         return $hasPayment && $this->paid_at ? $this->paid_at->format('Y-m') : $this->competence;
     }

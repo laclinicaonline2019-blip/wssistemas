@@ -8,6 +8,7 @@ use App\Models\AiUsageLog;
 use App\Models\AuditLog;
 use App\Models\CostCenter;
 use App\Models\Entry;
+use App\Models\Invoice;
 use App\Models\Plan;
 use App\Models\PlanAiPrice;
 use App\Models\PlatformSetting;
@@ -25,6 +26,7 @@ use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 /**
@@ -261,16 +263,19 @@ class IaMultiFornecedorTest extends TestCase
     public function test_plano_com_ia_e_sem_ia_no_cadastro_e_na_troca_com_autorizacao(): void
     {
         $this->aiPlan('profissional', 9990);
-        $this->get('/cadastro')->assertOk()->assertSee('Profissional — sem IA')->assertSee('com inteligência artificial');
-        $this->post('/cadastro', ['person_type' => 'pj', 'name' => 'Com IA', 'admin_name' => 'A', 'email' => 'comia@t.local', 'password' => 'Senha@Forte123', 'password_confirmation' => 'Senha@Forte123',
-            'plan' => 'profissional|ia', 'cycle' => 'monthly', 'accept' => '1'])->assertRedirect('/app');
+        $this->post('/cadastro', $this->signupData(['person_type' => 'pj', 'name' => 'Com IA', 'admin_name' => 'A', 'email' => 'comia@t.local',
+            'plan' => 'profissional|ia', 'cycle' => 'monthly']))->assertRedirect(route('onboarding'));
+        // 1.1.18: a escolha do plano (com/sem IA) fica na etapa 2 da contratação
+        $this->get('/app/contratar?trocar=1')->assertOk()->assertSee('Profissional + inteligência artificial')->assertSee('value="profissional|ia"', false);
         $sub = Subscription::query()->latest('created_at')->first();
         $this->assertSame(9990, $sub->price_cents);
         $this->assertTrue($sub->account->aiEnabled());
         $this->post('/sair');
-        $this->post('/cadastro', ['person_type' => 'pj', 'name' => 'Sem IA', 'admin_name' => 'B', 'email' => 'semia@t.local', 'password' => 'Senha@Forte123', 'password_confirmation' => 'Senha@Forte123',
-            'plan' => 'profissional', 'cycle' => 'monthly', 'accept' => '1'])->assertRedirect('/app');
+        $this->post('/cadastro', $this->signupData(['person_type' => 'pj', 'name' => 'Sem IA', 'admin_name' => 'B', 'email' => 'semia@t.local',
+            'plan' => 'profissional', 'cycle' => 'monthly']))->assertRedirect(route('onboarding'));
         $sub2 = Subscription::query()->whereHas('account', fn ($q) => $q->where('name', 'Sem IA'))->sole();
+        $this->payFirstInvoice($sub2->account);
+        $sub2->refresh();
         $this->assertSame(6990, $sub2->price_cents);
         $this->assertFalse($sub2->account->aiEnabled());
         $this->get('/app/assinatura')->assertOk()->assertSee('com inteligência artificial');
@@ -297,8 +302,14 @@ class IaMultiFornecedorTest extends TestCase
         $free = Plan::query()->create(['code' => 'gratis', 'name' => 'Grátis', 'price_monthly_cents' => 0, 'price_yearly_cents' => 0, 'max_companies' => 1, 'max_users' => 1,
             'whatsapp_messages_month' => 300, 'ai_calls_month' => 0, 'features' => ['whatsapp' => true], 'active' => true, 'sort' => 0]);
         PlanAiPrice::query()->create(['plan_id' => $free->id, 'offered' => true, 'price_monthly_cents' => 0, 'price_yearly_cents' => 0]);
-        $this->post('/cadastro', ['person_type' => 'pf', 'name' => 'Gratuito', 'admin_name' => 'G', 'email' => 'gratis@t.local', 'password' => 'Senha@Forte123', 'password_confirmation' => 'Senha@Forte123',
-            'plan' => 'gratis|ia', 'cycle' => 'monthly', 'accept' => '1'])->assertRedirect('/app');
+        // 1.1.18: plano de preço zero NÃO é vendido no cadastro público (seria acesso sem pagamento) nem aparece no site
+        $this->post('/cadastro', $this->signupData(['person_type' => 'pf', 'name' => 'Gratuito', 'email' => 'gratis@t.local',
+            'plan' => 'gratis|ia', 'cycle' => 'monthly']))->assertSessionHasErrors('plan');
+        $this->assertSame(0, Subscription::query()->count());
+        $this->getJson('/api/publica/planos')->assertOk()->assertJsonMissing(['codigo' => 'gratis']);
+        // só o proprietário atribui o plano gratuito (painel): fica ativo, sem cobrança e sem vencer
+        app(AccountService::class)->registerPending(['name' => 'Gratuito', 'person_type' => 'pf', 'document' => $this->cpf(7), 'email' => 'gratis@t.local',
+            'phone' => '11987650000', 'company_name' => 'Gratuito', 'admin_name' => 'Gratuito', 'admin_email' => 'gratis@t.local', 'password' => 'Senha@Forte123'], $free, 'monthly', true);
         $sub = Subscription::query()->sole();
         $this->assertSame('active', $sub->status);
         $this->assertSame(0, (int) $sub->price_cents);
@@ -308,7 +319,7 @@ class IaMultiFornecedorTest extends TestCase
         $this->travelTo(now()->addDays(90));
         $this->ctx()->runAsSystem(fn () => app(BillingService::class)->run());
         $this->assertSame('active', $sub->fresh()->status);
-        $this->assertSame(0, \App\Models\Invoice::query()->count());
+        $this->assertSame(0, Invoice::query()->count());
         $this->assertTrue($sub->fresh()->account->canWrite());
     }
 
@@ -459,7 +470,7 @@ class IaMultiFornecedorTest extends TestCase
         $m->up();
         $m->down();
         foreach (['ai_providers', 'ai_usage_logs', 'plan_ai_prices', 'subscription_ai'] as $t) {
-            $this->assertTrue(\Illuminate\Support\Facades\Schema::hasTable($t), $t);
+            $this->assertTrue(Schema::hasTable($t), $t);
         }
         // compatibilidade: sem configuração no painel, vale a chave da Anthropic do .env (como na 1.1.8)
         config(['services.anthropic.key' => 'sk-ant-TESTE-legado-123456']);

@@ -5,7 +5,9 @@ use App\Core\Audit\ChainVerifier;
 use App\Core\Tenancy\TenantContext;
 use App\Services\BackupService;
 use App\Services\Billing\BillingService;
+use App\Services\Billing\RenewalReminders;
 use App\Services\Health;
+use App\Services\Planning\Alerts;
 use App\Services\PrivacyService;
 use App\Services\Reminders;
 use App\Services\Reports\ReportDispatcher;
@@ -109,12 +111,12 @@ Artisan::command('wsf:reminders', function (Reminders $reminders, TenantContext 
     $this->info($n.' lembretes enviados (1.1.15: as contas do dia seguem com a resposta à 1ª pergunta/lançamento do cliente).');
 })->purpose('Lembretes de contas do dia — desde a 1.1.15 não envia: seguem com a resposta à 1ª pergunta do dia');
 
-Artisan::command('wsf:alertas', function (\App\Services\Planning\Alerts $alerts) {
+Artisan::command('wsf:alertas', function (Alerts $alerts) {
     $r = $alerts->run();
     $this->info('Alertas: '.json_encode($r, JSON_UNESCAPED_UNICODE));
 })->purpose('Alertas e lembretes opcionais do planejamento (vencimentos, atrasos, dívidas, risco, metas, limites) — sem repetição');
 
-Artisan::command('wsf:renovacao {--conta= : só esta conta (id)}', function (\App\Services\Billing\RenewalReminders $renewals, TenantContext $ctx) {
+Artisan::command('wsf:renovacao {--conta= : só esta conta (id)}', function (RenewalReminders $renewals, TenantContext $ctx) {
     $r = $ctx->runAsSystem(fn () => $renewals->run(null, $this->option('conta') ?: null));
     $this->info('Lembretes de renovação: '.json_encode($r, JSON_UNESCAPED_UNICODE));
 })->purpose('Lembretes de renovação da assinatura pelo WhatsApp (30/15/2/1 dias, configurável) — única mensagem espontânea permitida');
@@ -147,6 +149,8 @@ Schedule::command('wsf:billing:run')->hourly()->withoutOverlapping();
 // 1.1.15: contas do dia e alertas não são mais disparados — seguem com a resposta à 1ª pergunta/lançamento do dia
 // (os comandos wsf:reminders e wsf:alertas continuam existindo, sem enviar nada).
 Schedule::command('wsf:renovacao')->hourlyAt(7)->withoutOverlapping();
+// 1.1.18: avisos automáticos (lembretes de contas, vencimentos, alertas) só para quem AUTORIZOU — das 8h às 20h
+Schedule::command('wsf:alertas')->hourlyAt(22)->between('8:00', '20:59')->withoutOverlapping();
 // 1.1.12: de hora em hora; cada entidade recebe no horário escolhido (padrão 8h) e cada alerta sai uma única vez
 // relatórios: segunda (semana anterior) e dia 1º (mês anterior); repetições no mesmo dia completam lotes sem duplicar
 foreach (['07:40', '08:40', '10:40', '14:40'] as $t) {

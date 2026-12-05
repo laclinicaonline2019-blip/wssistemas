@@ -8,6 +8,8 @@ use App\Core\Tenancy\TenantContext;
 use App\Models\Account;
 use App\Models\Membership;
 use App\Models\UsageCounter;
+use App\Models\WhatsappActivation;
+use App\Models\WhatsappConsent;
 use App\Models\WhatsappContact;
 use App\Models\WhatsappMessage;
 use App\Services\Assistant\Assistant;
@@ -92,6 +94,14 @@ class InboundProcessor
         }
         RateLimiter::hit($rateKey, 300);
 
+        // 1.1.18: CÓDIGO DE ATIVAÇÃO tem prioridade sobre qualquer interpretação (receita, despesa, comando) — nunca vira lançamento
+        if ($code = WhatsappActivation::extract($msg['text'] ?? null)) {
+            $r = app(Activation::class)->confirm($code, $msg['from']);
+            $log->update(['account_id' => $r['account_id'], 'status' => 'activation', 'intent' => 'ativacao_'.$r['status']]);
+
+            return $this->reply($msg['from'], $r['account_id'], $r['reply']);
+        }
+
         $contact = WhatsappContact::query()->withoutGlobalScopes()->where('phone_hash', $hash)->where('active', true)->first();
         if (! $contact) {
             $log->update(['status' => 'unknown_number']);
@@ -99,7 +109,7 @@ class InboundProcessor
                 return null;   // número desconhecido: responde no máximo uma vez por dia
             }
 
-            return $this->reply($msg['from'], null, "Olá! Este é o assistente do *WS Finanças em Dia*. Seu número ainda não está autorizado.\nPeça ao administrador da sua conta para cadastrá-lo em Configurações → WhatsApp.");
+            return $this->reply($msg['from'], null, "Olá! Este é o assistente do *WS Finanças em Dia*. Este número ainda não está autorizado (ativado).\nPara usar, crie sua conta e ative o WhatsApp no cadastro: ".route('signup')."\nSe a sua empresa já é cliente, peça ao administrador para autorizar este número em WhatsApp.");
         }
 
         // Validação do número: só depois que o próprio celular envia o código mostrado no painel
@@ -123,6 +133,31 @@ class InboundProcessor
         $log->update(['account_id' => $account?->id]);
         $this->wa->markRead($msg['wamid']);
         $plan = $account?->plan();
+
+        // 1.1.18: texto de validação reenviado por um número JÁ validado não é interpretado como lançamento
+        if (self::looksLikeValidationCode((string) $msg['text'])) {
+            $log->update(['status' => 'processed', 'intent' => 'codigo_ja_validado']);
+
+            return $this->reply($msg['from'], $account?->id, '✅ Este número já está validado — o código não é necessário. Pode lançar e consultar normalmente.');
+        }
+
+        // 1.1.18: descadastro / novo consentimento das mensagens automáticas (vale mesmo sem acesso liberado)
+        if ($optOut = self::consentCommand((string) $msg['text'])) {
+            WhatsappConsent::set($contact, $optOut === 'on', 'whatsapp');
+            $this->ctx->runFor($contact->account_id, fn () => $this->audit->log($optOut === 'on' ? 'whatsapp.automaticas_autorizar' : 'whatsapp.automaticas_parar', $contact, ['final' => $contact->phone_last4], accountId: $contact->account_id, channel: 'whatsapp'));
+            $log->update(['status' => 'processed', 'intent' => 'consentimento_'.$optOut]);
+
+            return $this->reply($msg['from'], $account?->id, $optOut === 'on'
+                ? '🔔 Mensagens automáticas ativadas (relatórios, lembretes de contas e avisos). Para parar, responda *PARAR*.'
+                : '🔕 Pronto: você não receberá mais mensagens automáticas (relatórios, lembretes e avisos). Suas perguntas continuam sendo respondidas. Para voltar, responda *RECEBER AVISOS*.');
+        }
+
+        // 1.1.18: sem pagamento confirmado (e sem cortesia), o assistente não funciona — só a orientação para concluir
+        if (! $account || $account->awaitingPayment()) {
+            $log->update(['status' => 'awaiting_payment']);
+
+            return $this->reply($msg['from'], $account?->id, "⏳ Seu WhatsApp está ativado, mas o acesso ao WS Finanças em Dia é liberado só depois da confirmação do pagamento.\nConclua a contratação em: ".route('onboarding'));
+        }
 
         if (! $account || ! $plan || ! $plan->has('whatsapp')) {
             $log->update(['status' => 'plan_blocked']);
@@ -178,6 +213,29 @@ class InboundProcessor
         }
 
         return $out;
+    }
+
+    /** Texto de validação (ex.: "Código de validação do WS Finanças em Dia: 482 913") — nunca é lançamento. */
+    public static function looksLikeValidationCode(string $text): bool
+    {
+        $t = mb_strtolower(trim($text));
+
+        return (bool) preg_match('/c[oó]digo\s+de\s+(valida[cç][aã]o|ativa[cç][aã]o)/u', $t)
+            || (bool) preg_match('/^\s*(c[oó]digo\s*:?\s*)?\d{3}\s\d{3}\s*$/u', $t);
+    }
+
+    /** "PARAR" / "parar avisos" / "sair" → off · "receber avisos" / "voltar" → on · null = não é comando de consentimento */
+    public static function consentCommand(string $text): ?string
+    {
+        $t = trim(preg_replace('/[^\p{L}\s]/u', '', mb_strtolower($text)) ?? '');
+        if (in_array($t, ['parar', 'pare', 'sair', 'stop', 'parar avisos', 'parar mensagens', 'nao quero receber', 'não quero receber', 'cancelar avisos', 'descadastrar'], true)) {
+            return 'off';
+        }
+        if (in_array($t, ['receber avisos', 'voltar', 'quero receber', 'ativar avisos', 'receber mensagens', 'reativar avisos'], true)) {
+            return 'on';
+        }
+
+        return null;
     }
 
     /** Número ligado a um usuário herda o papel e as empresas dele; número avulso lança nas empresas autorizadas para ele (todas, se não limitado). */

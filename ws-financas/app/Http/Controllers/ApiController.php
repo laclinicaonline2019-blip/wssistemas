@@ -9,7 +9,6 @@ use App\Core\Support\Months;
 use App\Core\Tenancy\TenantContext;
 use App\Models\Debt;
 use App\Models\Entry;
-use App\Models\UsageCounter;
 use App\Services\Assistant\AiInterpreter;
 use App\Services\Assistant\Assistant;
 use App\Services\FinanceService;

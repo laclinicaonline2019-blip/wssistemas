@@ -10,6 +10,17 @@
   <div class="banner warn"><span>Pausado automaticamente por falhas ou limite do fornecedor: {{ collect($paused)->map(fn ($c) => \App\Services\Ai\AiCatalog::name($c))->implode(', ') }}. Volta sozinho em alguns minutos (ou use "Testar conexão").</span></div>
 @endif
 
+@php($ext = \App\Services\Ai\AiGateway::externalEnabled())
+<form class="card" method="post" action="{{ route('admin.ai.external') }}">@csrf
+  <h3 class="mt0">IA externa (APIs de terceiros) <span class="pill {{ $ext ? 'warn' : 'ok' }}">{{ $ext ? 'liberada' : 'desligada' }}</span></h3>
+  <p class="small mt0">Desligada, o assistente (painel e WhatsApp) funciona só com as regras do próprio sistema: nenhum dado vai para fornecedores de IA e os planos "com IA" não são oferecidos no cadastro nem no site. A configuração abaixo fica guardada para quando for liberada.</p>
+  <div class="form">
+    <label class="inline-check full"><input type="hidden" name="externa" value="0"><input type="checkbox" name="externa" value="1" @checked($ext)> Liberar o uso de IA externa</label>
+    <div class="field"><label for="ia-pass">Sua senha</label><input id="ia-pass" type="password" name="password" required autocomplete="current-password"></div>
+  </div>
+  <div class="formacts"><button class="btn" type="submit">Salvar</button></div>
+</form>
+
 <form class="card" method="post" action="{{ route('admin.ai.settings') }}">@csrf
   <h3 class="mt0">Configuração geral</h3>
   <div class="form">

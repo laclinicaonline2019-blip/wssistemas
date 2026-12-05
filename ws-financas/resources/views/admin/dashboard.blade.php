@@ -7,8 +7,21 @@
   <div class="stat {{ $overdue > 0 ? 'bad' : '' }}"><label>Inadimplência</label><b>{{ brl($overdue) }}</b></div>
   <div class="stat"><label>Faturas vencidas</label><b>{{ $overdueCount }}</b></div>
 </div>
+<h3 class="mt">Clientes <span class="small muted">(sem contas de teste)</span></h3>
 <div class="stats">
-  @foreach (\App\Models\Subscription::STATUS as $k => $l)<div class="stat {{ in_array($k,['past_due','suspended']) && ($counts[$k] ?? 0) ? 'bad' : '' }}"><label>{{ $l }}</label><b>{{ $counts[$k] ?? 0 }}</b></div>@endforeach
+  <div class="stat"><label>Pessoa física</label><b>{{ $kpi['pf'] }}</b></div>
+  <div class="stat"><label>Pessoa jurídica</label><b>{{ $kpi['pj'] }}</b></div>
+  <div class="stat good"><label>Assinantes ativos</label><b>{{ $kpi['ativos'] }}</b></div>
+  <div class="stat {{ $kpi['aguardando'] ? 'warn' : '' }}"><label>Aguardando pagamento</label><b>{{ $kpi['aguardando'] }}</b></div>
+  <div class="stat {{ $kpi['inadimplentes'] ? 'bad' : '' }}"><label>Inadimplentes</label><b>{{ $kpi['inadimplentes'] }}</b></div>
+  <div class="stat"><label>Cancelados</label><b>{{ $kpi['cancelados'] }}</b></div>
+  <div class="stat"><label>Com cortesia</label><b>{{ $kpi['cortesia'] }}</b></div>
+  @if ($kpi['teste_antigo'])<div class="stat"><label>Em teste grátis (contas antigas)</label><b>{{ $kpi['teste_antigo'] }}</b></div>@endif
+</div>
+<div class="stats">
+  <div class="stat good"><label>Receita do mês (recebida)</label><b>{{ brl($kpi['receita_mes']) }}</b></div>
+  <div class="stat"><label>Receita do ano (recebida)</label><b>{{ brl($kpi['receita_ano']) }}</b></div>
+  <div class="stat"><label>WhatsApp no mês</label><b>{{ number_format($kpi['wa_in'] + $kpi['wa_out'], 0, ',', '.') }}</b><span class="small muted">{{ $kpi['wa_in'] }} recebidas · {{ $kpi['wa_out'] }} enviadas</span></div>
 </div>
 <div class="grid2">
   <div class="card"><h3>Clientes por plano</h3>
@@ -18,7 +31,7 @@
     <a class="small" href="{{ route('admin.usage') }}">Detalhar por cliente</a></div>
 </div>
 <div class="grid2">
-  <div class="card"><h3>Testes terminando em até 3 dias</h3>
+  <div class="card"><h3>Testes grátis (contas antigas) terminando em até 3 dias</h3>
     <ul class="small" style="margin:0;padding-left:18px">@forelse ($trialsEnding as $s)<li><a href="{{ route('admin.accounts.show', $s->account) }}">{{ $s->account->name }}</a> — {{ $s->trial_ends_at->format('d/m') }}</li>@empty<li class="muted">Nenhum.</li>@endforelse</ul></div>
   <div class="card"><h3>Faturamento (12 meses)</h3>
     <div class="table-wrap" style="border:0"><table class="t"><tbody>@forelse ($revenue as $m => $v)<tr><td>{{ $m }}</td><td class="n">{{ brl($v) }}</td></tr>@empty<tr><td class="muted">Sem pagamentos ainda.</td></tr>@endforelse</tbody></table></div></div>

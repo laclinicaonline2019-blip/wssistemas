@@ -10,13 +10,11 @@ use App\Models\Company;
 use App\Models\CompanySetting;
 use App\Models\Entry;
 use App\Models\Membership;
-use App\Models\NotificationLog;
-use App\Models\UsageCounter;
+use App\Models\WhatsappConsent;
 use App\Models\WhatsappContact;
-use App\Models\WhatsappMessage;
+use App\Services\WhatsApp\DailyDigest;
 use App\Services\WhatsApp\WhatsAppClient;
 use Carbon\CarbonImmutable;
-use Illuminate\Database\QueryException;
 
 /**
  * 1.1.12 — alertas e lembretes configuráveis (todos OPCIONAIS, por entidade): vencimento N dias antes, contas atrasadas,
@@ -36,8 +34,9 @@ class Alerts
     public function __construct(private readonly WhatsAppClient $wa, private readonly Planner $planner, private readonly TenantContext $ctx) {}
 
     /**
-     * 1.1.15: a rotina agendada não envia nada pelo WhatsApp — os alertas saem com a resposta à primeira interação do dia.
-     * Mantida para compatibilidade (cron antigo): só informa quantos alertas estão esperando o cliente.
+     * 1.1.18: a rotina agendada (de hora em hora, das 8h às 20h) envia os avisos AUTOMATICAMENTE só para os números que
+     * autorizaram expressamente (ProactiveMessenger: 1ª mensagem do cliente, autorização, janela de 24 h ou modelo
+     * aprovado). Sem autorização, nada muda em relação à 1.1.15: os avisos esperam a próxima conversa do cliente.
      *
      * @return array{enviados:int, falhas:int, ignorados:int, aguardando:int}
      */
@@ -45,11 +44,30 @@ class Alerts
     {
         $now ??= CarbonImmutable::now();
         $stats = ['enviados' => 0, 'falhas' => 0, 'ignorados' => 0, 'aguardando' => 0];
-        $accounts = CompanySetting::withoutGlobalScopes()->whereNotNull('planning')->pluck('account_id')->unique();
+        $quiet = $now->hour < 8 || $now->hour >= 21;   // sem mensagens automáticas à noite
+        $consented = WhatsappConsent::query()->where('auto_messages', true)->pluck('whatsapp_contact_id');
+        $accounts = WhatsappContact::query()->withoutGlobalScopes()->whereIn('id', $consented)->where('active', true)->whereNotNull('verified_at')->pluck('account_id')
+            ->merge(CompanySetting::withoutGlobalScopes()->whereNotNull('planning')->pluck('account_id'))->unique();
         foreach ($accounts as $accountId) {
-            $this->ctx->runFor($accountId, function () use ($now, &$stats) {
-                foreach (Company::query()->where('active', true)->get() as $company) {
-                    $stats['aguardando'] += count($this->collect($company, CompanySetting::planningFor($company->id), $now->startOfDay()));
+            $account = Account::query()->with('subscription.plan')->find($accountId);
+            if (! $account) {
+                continue;
+            }
+            $this->ctx->runFor($accountId, function () use ($account, $now, $quiet, $consented, &$stats) {
+                $contacts = WhatsappContact::query()->whereIn('id', $consented)->where('active', true)->whereNotNull('verified_at')->get();
+                if ($quiet || $contacts->isEmpty() || ! $account->feature('whatsapp')) {
+                    foreach (Company::query()->where('active', true)->get() as $company) {
+                        $stats['aguardando'] += count($this->collect($company, CompanySetting::planningFor($company->id), $now->startOfDay()));
+                    }
+
+                    return;
+                }
+                foreach ($contacts as $contact) {
+                    $r = app(DailyDigest::class)->push($account, $contact, $now);
+                    $stats['enviados'] += $r['enviados'];
+                    $stats['falhas'] += $r['falhas'];
+                    $stats['aguardando'] += $r['aguardando'];
+                    $stats['ignorados'] += $r['bloqueados'];
                 }
             }, null, 'system');
         }

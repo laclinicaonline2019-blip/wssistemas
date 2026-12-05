@@ -6,6 +6,7 @@ use App\Core\Audit\AuditLogger;
 use App\Core\Support\BusinessRule;
 use App\Core\Tenancy\TenantContext;
 use App\Models\Account;
+use App\Models\AccountMeta;
 use App\Models\Company;
 use App\Models\CompanySetting;
 use App\Models\Membership;
@@ -41,6 +42,37 @@ class AccountService
             });
             $this->billing->startTrial($account, $plan, $cycle, $trialDays, $withAi);
             $this->audit->log('cliente.cadastrar', $account, ['plano' => $plan->code], accountId: $account->id, userId: $user->id);
+
+            return [$account, $user, $company];
+        });
+    }
+
+    /**
+     * 1.1.18 — cadastro público SEM teste grátis: conta criada "aguardando pagamento" (sem acesso às funções até a
+     * confirmação do Asaas). CPF/CNPJ e e-mail não podem pertencer a outra conta.
+     */
+    public function registerPending(array $d, Plan $plan, string $cycle = 'monthly', bool $withAi = false): array
+    {
+        if (User::query()->where('email', mb_strtolower($d['admin_email']))->exists()) {
+            throw new BusinessRule('Já existe uma conta com este e-mail. Entre com ele ou recupere a senha.', 'email');
+        }
+        $docHash = AccountMeta::documentHash($d['document'] ?? null);
+        if ($docHash && AccountMeta::query()->where('document_hash', $docHash)->exists()) {
+            throw new BusinessRule('Já existe uma conta com este '.(($d['person_type'] ?? 'pj') === 'pf' ? 'CPF' : 'CNPJ').'. Entre na sua conta ou fale com o suporte.', 'document');
+        }
+
+        return DB::transaction(function () use ($d, $plan, $cycle, $withAi, $docHash) {
+            $account = Account::query()->create(['name' => $d['name'], 'person_type' => $d['person_type'], 'document' => $d['document'] ?? null,
+                'email' => mb_strtolower($d['email']), 'phone' => $d['phone'] ?? null, 'status' => 'active']);
+            AccountMeta::query()->create(['account_id' => $account->id, 'document_hash' => $docHash, 'signup_step' => 'plano']);
+            $user = User::query()->create(['name' => $d['admin_name'], 'email' => mb_strtolower($d['admin_email']), 'password' => $d['password']]);
+            [$company] = $this->ctx->runFor($account->id, function () use ($account, $user, $d) {
+                Membership::query()->create(['account_id' => $account->id, 'user_id' => $user->id, 'role' => 'admin', 'all_companies' => true, 'status' => 'active']);
+
+                return [$this->createCompany(['name' => $d['company_name'], 'person_type' => $d['person_type'], 'document' => $d['document'] ?? null], false)];
+            });
+            $this->billing->startPending($account, $plan, $cycle, $withAi);
+            $this->audit->log('cliente.cadastrar', $account, ['plano' => $plan->code, 'tipo' => $d['person_type'], 'situacao' => 'aguardando_pagamento'], accountId: $account->id, userId: $user->id);
 
             return [$account, $user, $company];
         });

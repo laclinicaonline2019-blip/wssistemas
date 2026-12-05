@@ -6,16 +6,20 @@ use App\Core\Audit\AuditAnchor;
 use App\Core\Audit\AuditLogger;
 use App\Core\Audit\ChainVerifier;
 use App\Core\Security\SecretGuard;
+use App\Core\Validation\Document;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\PlatformSetting;
 use App\Models\WhatsappMessage;
+use App\Services\Ai\AiGateway;
 use App\Services\BackupService;
 use App\Services\Health;
 use App\Services\MailDelivery;
-use App\Services\WhatsApp\WebhookDiagnostics;
 use App\Services\WhatsApp\OfficialNumber;
+use App\Services\WhatsApp\ProactiveMessenger;
+use App\Services\WhatsApp\WebhookDiagnostics;
 use App\Services\WhatsApp\WhatsAppClient;
+use App\Support\Legal;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
@@ -38,6 +42,9 @@ class SystemController extends Controller
         return view('admin.system', ['checks' => $health->checks(), 'files' => $files, 'pending' => $pending, 'version' => config('app.version'),
             'audit' => ['report' => $verifier->latestReport(), 'pending' => $verifier->pendingState(), 'head' => AuditLogger::headAvailable() ? DB::table('audit_chain_head')->where('id', 1)->first() : null,
                 'anchor' => app(AuditAnchor::class)->latestValid(), 'hasKey' => (string) config('wsf.security.audit_hmac_key') !== '', 'total' => AuditLog::query()->count()],
+            'company' => Legal::all(), 'companyComplete' => Legal::complete(),
+            'templates' => (array) (PlatformSetting::get(ProactiveMessenger::TEMPLATES_KEY, []) ?? []),
+            'configCached' => app()->configurationIsCached(), 'aiExternal' => AiGateway::externalEnabled(),
             'settings' => ['trial_days' => config('wsf.billing.trial_days'), 'grace_days' => config('wsf.billing.grace_days'), 'retention' => config('wsf.lgpd.retention_days_after_cancel')],
             'mail' => ['config' => self::mailReport(), 'last' => Cache::get(MailDelivery::LAST_KEY)],
             'wa' => ['config' => app(WhatsAppClient::class)->configReport(), 'events' => WebhookDiagnostics::recent(40),
@@ -176,6 +183,54 @@ class SystemController extends Controller
         $audit->log('plataforma.whatsapp_oficial', null, ['numero' => OfficialNumber::format($digits)]);
 
         return back()->with('ok', 'Número oficial do WhatsApp salvo: '.OfficialNumber::format($digits).'. Já aparece para os clientes.');
+    }
+
+    /** 1.1.18 — dados oficiais da empresa responsável (aparecem nos termos, na política, no suporte e no site). */
+    public function company(Request $request, AuditLogger $audit): RedirectResponse
+    {
+        $rules = [];
+        foreach (array_keys(Legal::FIELDS) as $f) {
+            $rules[$f] = ['nullable', 'string', 'max:250'];
+        }
+        $rules['email_suporte'][] = 'email';
+        $rules['encarregado_email'][] = 'email';
+        $rules['cnpj'][] = new Document;
+        $d = $request->validate($rules);
+        Legal::save($d);
+        $audit->log('plataforma.dados_empresa', null, ['campos' => array_keys(array_filter($d))]);
+
+        return back()->with('ok', 'Dados da empresa salvos. Termos, política e suporte já mostram os novos dados.');
+    }
+
+    /** 1.1.18 — modelos (templates) aprovados na Meta para mensagens automáticas fora da janela de 24 h. */
+    public function templates(Request $request, AuditLogger $audit): RedirectResponse
+    {
+        $rules = [];
+        foreach (array_keys(ProactiveMessenger::PURPOSES) as $p) {
+            $rules["tpl.$p.nome"] = ['nullable', 'string', 'max:120', 'regex:/^[a-z0-9_]*$/'];
+            $rules["tpl.$p.idioma"] = ['nullable', 'string', 'max:10', 'regex:/^[a-z]{2}(_[A-Z]{2})?$/'];
+        }
+        $d = $request->validate($rules, ['regex' => 'Use o nome do modelo exatamente como aprovado na Meta (minúsculas, números e _).']);
+        $out = [];
+        foreach ((array) ($d['tpl'] ?? []) as $p => $row) {
+            if (! empty($row['nome'])) {
+                $out[$p] = ['nome' => $row['nome'], 'idioma' => $row['idioma'] ?: 'pt_BR'];
+            }
+        }
+        PlatformSetting::put(ProactiveMessenger::TEMPLATES_KEY, $out);
+        $audit->log('plataforma.whatsapp_modelos', null, ['modelos' => array_map(fn ($r) => $r['nome'], $out)]);
+
+        return back()->with('ok', 'Modelos de mensagem salvos.');
+    }
+
+    /** 1.1.18 — recarrega o .env (config:clear) quando a configuração está em cache. Não altera o .env. */
+    public function reloadConfig(Request $request, AuditLogger $audit): RedirectResponse
+    {
+        $request->validate(['password' => ['required', 'current_password']], ['password.current_password' => 'Senha incorreta.']);
+        Artisan::call('config:clear');
+        $audit->log('plataforma.recarregar_configuracao', null, []);
+
+        return back()->with('ok', 'Configurações recarregadas a partir do .env (o arquivo não foi alterado).');
     }
 
     public function settings(Request $request, AuditLogger $audit): RedirectResponse

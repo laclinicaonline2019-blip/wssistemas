@@ -5,10 +5,11 @@ namespace App\Http\Controllers;
 use App\Core\Audit\AuditLogger;
 use App\Core\Support\BusinessRule;
 use App\Http\Concerns\EmployeeRulesInput;
-use App\Models\CostCenter;
 use App\Models\Company;
+use App\Models\CostCenter;
 use App\Models\Membership;
 use App\Models\UsageCounter;
+use App\Models\WhatsappConsent;
 use App\Models\WhatsappContact;
 use App\Models\WhatsappContactPref;
 use Illuminate\Http\RedirectResponse;
@@ -81,8 +82,13 @@ class WhatsappController extends Controller
             $renewal = $request->boolean('renewal_reminders');
             WhatsappContactPref::query()->updateOrCreate(['whatsapp_contact_id' => $contact->id], ['renewal_reminders' => $renewal]);
         }
+        $auto = null;
+        if ($request->has('auto_messages')) {   // 1.1.18: autorização expressa para relatórios, lembretes e avisos automáticos
+            $auto = $request->boolean('auto_messages');
+            WhatsappConsent::set($contact, $auto, 'painel');
+        }
         $this->audit->log('whatsapp.editar', $contact, ['final' => $contact->phone_last4, 'aprovacao' => $contact->requires_approval, 'limite' => $contact->approval_limit_cents,
-            'empresas' => $contact->company_ids ?? 'todas', 'centros' => $contact->cost_center_ids ?? 'todos'] + ($renewal === null ? [] : ['lembrete_renovacao' => $renewal]));
+            'empresas' => $contact->company_ids ?? 'todas', 'centros' => $contact->cost_center_ids ?? 'todos'] + ($renewal === null ? [] : ['lembrete_renovacao' => $renewal]) + ($auto === null ? [] : ['mensagens_automaticas' => $auto]));
 
         return back()->with('ok', 'Número atualizado.');
     }

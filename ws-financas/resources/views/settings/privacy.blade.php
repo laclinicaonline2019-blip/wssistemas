@@ -9,5 +9,5 @@
     @if ($account->purge_after)<p class="banner warn">Exclusão definitiva agendada para {{ $account->purge_after->format('d/m/Y') }}.</p>@endif
     <a class="btn" href="{{ route('billing.show') }}">Ir para Assinatura</a></div>
 </div>
-<p class="small muted">Leia a <a href="{{ route('privacy') }}">política de privacidade</a>. Para outros pedidos (correção, informação sobre compartilhamento), escreva para {{ config('wsf.brand.support_email') }}.</p>
+<p class="small muted">Leia a <a href="{{ route('privacy') }}">política de privacidade</a>. Para outros pedidos (correção, informação sobre compartilhamento), escreva para {{ \App\Support\Legal::get('email_suporte') }}.</p>
 @endsection

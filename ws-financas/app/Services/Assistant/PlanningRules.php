@@ -3,6 +3,7 @@
 namespace App\Services\Assistant;
 
 use App\Core\Support\Months;
+use App\Models\FinancialGoal;
 use App\Services\CategoryGuesser;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
@@ -179,7 +180,7 @@ final class PlanningRules
                 default => 'despesas',
             };
             $method = null;
-            foreach (\App\Services\Assistant\PtText::METHODS as $k => $label) {
+            foreach (PtText::METHODS as $k => $label) {
                 if (preg_match('/\b(no|na|por|via|em|com|pelo|pela) '.$k.'\b/u', $n)) {
                     $method = $label;
                     break;
@@ -361,7 +362,7 @@ final class PlanningRules
             return Str::ucfirst(Str::limit(trim($m[3]), 60, ''));
         }
 
-        return \App\Models\FinancialGoal::KINDS[$kind];
+        return FinancialGoal::KINDS[$kind];
     }
 
     private function goalTerm(string $n): ?string

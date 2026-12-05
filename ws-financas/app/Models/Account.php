@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Ai\AiGateway;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -63,15 +64,71 @@ class Account extends Model
 
     public function subscriptionWithAi(): bool
     {
-        return $this->subscription && \App\Services\Ai\AiGateway::tablesReady()
+        return $this->subscription && AiGateway::tablesReady()
             && (bool) SubscriptionAi::query()->whereKey($this->subscription->id)->value('with_ai');
     }
 
-    /** Pode registrar novos lançamentos? (suspenso/cancelado = só leitura; dados preservados) */
+    /** Pode registrar novos lançamentos? (suspenso/cancelado = só leitura; dados preservados; 1.1.18: cortesia libera) */
     public function canWrite(): bool
     {
         $s = $this->subscription;
+        if ($this->status !== 'active') {
+            return false;
+        }
 
-        return $this->status === 'active' && $s !== null && in_array($s->status, ['trialing', 'active', 'past_due'], true);
+        return $this->courtesy() !== null || ($s !== null && in_array($s->status, ['trialing', 'active', 'past_due'], true));
+    }
+
+    private ?AccountCourtesy $courtesyCache = null;
+
+    private bool $courtesyLoaded = false;
+
+    /** 1.1.18 — cortesia vigente concedida pelo proprietário (null = nenhuma). */
+    public function courtesy(): ?AccountCourtesy
+    {
+        if (! $this->courtesyLoaded) {
+            $this->courtesyLoaded = true;
+            $this->courtesyCache = AccountCourtesy::tableReady() && $this->exists
+                ? AccountCourtesy::query()->where('account_id', $this->id)->current()->latest('created_at')->first() : null;
+        }
+
+        return $this->courtesyCache;
+    }
+
+    public function forgetCourtesy(): void
+    {
+        $this->courtesyLoaded = false;
+        $this->courtesyCache = null;
+    }
+
+    /**
+     * 1.1.18 — aguardando o PRIMEIRO pagamento: sem acesso às funções do sistema (painel, API e WhatsApp); só contratação,
+     * pagamento, privacidade e suporte. Cortesia vigente libera.
+     */
+    public function awaitingPayment(): bool
+    {
+        $s = $this->subscription;
+
+        return ($s === null || $s->status === 'pending') && $this->courtesy() === null;
+    }
+
+    /** Situação de acesso para telas e indicadores. */
+    public function accessLabel(): string
+    {
+        return match (true) {
+            $this->courtesy() !== null => 'Cortesia ('.$this->courtesy()->label().')',
+            $this->awaitingPayment() => 'Aguardando pagamento',
+            default => Subscription::STATUS[$this->subscription?->status] ?? '—',
+        };
+    }
+
+    public function meta(): HasOne
+    {
+        return $this->hasOne(AccountMeta::class, 'account_id');
+    }
+
+    public function isTest(): bool
+    {
+        return (bool) AccountMeta::query()->whereKey($this->id)->value('is_test');
     }
 }

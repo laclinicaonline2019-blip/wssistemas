@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Core\Audit\AuditLogger;
+use App\Core\Support\BusinessRule;
 use App\Core\Support\Money;
+use App\Models\Account;
 use App\Models\AuditLog;
 use App\Models\Budget;
 use App\Models\Company;
@@ -18,7 +20,6 @@ use App\Models\ReportRun;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\WhatsappContact;
-use App\Models\WhatsappMessage;
 use App\Services\AccountService;
 use App\Services\Assistant\AiInterpreter;
 use App\Services\FinanceService;
@@ -30,6 +31,7 @@ use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -466,9 +468,9 @@ class ControleDeGastosTest extends TestCase
 
     public function test_preferencias_escolhidas_no_cadastro_e_alteraveis_depois(): void
     {
-        $this->post('/cadastro', ['person_type' => 'pf', 'name' => 'Maria', 'admin_name' => 'Maria', 'email' => 'maria@t.local', 'password' => 'Senha@Forte123',
-            'password_confirmation' => 'Senha@Forte123', 'plan' => 'profissional', 'cycle' => 'monthly', 'accept' => '1',
-            'report_weekly' => '1', 'report_monthly' => '0', 'report_whatsapp' => '0', 'report_email' => '1'])->assertRedirect('/app');
+        $this->post('/cadastro', $this->signupData(['person_type' => 'pf', 'name' => 'Maria', 'email' => 'maria@t.local', 'plan' => 'profissional', 'cycle' => 'monthly',
+            'report_weekly' => '1', 'report_monthly' => '0', 'report_whatsapp' => '0', 'report_email' => '1']))->assertRedirect(route('onboarding'));
+        $this->payFirstInvoice(Account::query()->where('email', 'maria@t.local')->sole());
         $pref = ReportPreference::withoutGlobalScopes()->sole();
         $this->assertTrue($pref->weekly);
         $this->assertFalse($pref->monthly);
@@ -494,6 +496,7 @@ class ControleDeGastosTest extends TestCase
             $this->assertSame(0, (int) $p->price_monthly_cents);
         }
         Plan::query()->whereIn('code', ['pessoal', 'ate3', 'ate8'])->update(['active' => true]);
+        Plan::query()->where('code', 'pessoal')->update(['price_monthly_cents' => 1990]);   // 1.1.18: plano de preço zero não é vendido no cadastro
         Plan::query()->where('code', 'ate3')->update(['price_monthly_cents' => 9900]);
         Plan::query()->where('code', 'ate8')->update(['price_monthly_cents' => 19900]);
         Plan::query()->whereIn('code', ['basico', 'profissional', 'empresarial'])->update(['active' => false]);   // proprietário passou a vender só as faixas
@@ -532,10 +535,9 @@ class ControleDeGastosTest extends TestCase
 
         // plano pessoal: só CPF
         $this->post('/sair');
-        $this->post('/cadastro', ['person_type' => 'pj', 'name' => 'X', 'admin_name' => 'X', 'email' => 'x@t.local', 'password' => 'Senha@Forte123', 'password_confirmation' => 'Senha@Forte123',
-            'plan' => 'pessoal', 'cycle' => 'monthly', 'accept' => '1'])->assertSessionHasErrors('plan');
-        $this->post('/cadastro', ['person_type' => 'pf', 'name' => 'Ana', 'admin_name' => 'Ana', 'email' => 'ana@t.local', 'password' => 'Senha@Forte123', 'password_confirmation' => 'Senha@Forte123',
-            'plan' => 'pessoal', 'cycle' => 'monthly', 'accept' => '1'])->assertRedirect('/app');
+        $this->post('/cadastro', $this->signupData(['person_type' => 'pj', 'name' => 'Xis', 'email' => 'x@t.local', 'plan' => 'pessoal', 'cycle' => 'monthly']))->assertSessionHasErrors('plan');
+        $this->post('/cadastro', $this->signupData(['person_type' => 'pf', 'name' => 'Ana', 'email' => 'ana@t.local', 'plan' => 'pessoal', 'cycle' => 'monthly']))->assertRedirect(route('onboarding'));
+        $this->payFirstInvoice(Account::query()->where('email', 'ana@t.local')->sole());
         $this->post('/app/empresas', ['name' => 'Firma', 'person_type' => 'pj'])->assertSessionHas('error');
         $this->assertStringContainsString('somente o CPF do titular', session('error'));
     }
@@ -603,7 +605,7 @@ class ControleDeGastosTest extends TestCase
         $ofx = "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKTRANLIST>\n"
             ."<STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20261110120000[-3:BRT]<TRNAMT>-123.45<FITID>A1<MEMO>MERCADO CENTRAL\n"
             ."<STMTTRN><TRNTYPE>CREDIT<DTPOSTED>20261111<TRNAMT>1500.00<FITID>A2<MEMO>PIX RECEBIDO CLIENTE\n"
-            ."</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>";
+            .'</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>';
         $b = $this->upload($u, $loja, 'extrato.ofx', $ofx);
         $this->assertSame('ofx', $b->format);
         $this->assertSame('previa', $b->status);
@@ -724,7 +726,7 @@ class ControleDeGastosTest extends TestCase
         mkdir($tmp.'/app/installed', 0777, true);
         $this->app->useStoragePath($tmp);
         $svc = app(UpdateService::class);
-        $id = strtolower((string) \Illuminate\Support\Str::ulid());
+        $id = strtolower((string) Str::ulid());
         mkdir($svc->runDir($id).'/anterior', 0777, true);
         $installed = trim((string) file_get_contents(base_path('VERSION')));
         $svc->save(['id' => $id, 'status' => 'done', 'from' => '1.1.6', 'to' => $installed, 'log' => [], 'user_id' => null, 'started_at' => now()->toIso8601String()]);
@@ -735,7 +737,7 @@ class ControleDeGastosTest extends TestCase
         try {
             $svc->revert($id, 'codigo', null);
             $this->fail('reversão deveria ser recusada');
-        } catch (\App\Core\Support\BusinessRule $e) {
+        } catch (BusinessRule $e) {
             $this->assertStringContainsString('pendente(s) de aprovação', $e->getMessage());
         }
         $this->assertSame($installed, trim((string) file_get_contents(base_path('VERSION'))));   // nada foi revertido

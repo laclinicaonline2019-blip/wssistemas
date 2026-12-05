@@ -5,18 +5,20 @@ namespace App\Services\Assistant;
 use App\Core\Access\ApprovalPolicy;
 use App\Core\Access\Permissions;
 use App\Core\Audit\AuditLogger;
+use App\Core\Support\BusinessRule;
 use App\Core\Support\Money;
 use App\Core\Support\Months;
 use App\Core\Tenancy\TenantContext;
 use App\Models\Account;
 use App\Models\BankAccount;
 use App\Models\Company;
+use App\Models\CompanySetting;
+use App\Models\CostCenter;
 use App\Models\Entry;
-use App\Models\UsageCounter;
 use App\Models\WhatsappPending;
 use App\Services\CategoryGuesser;
 use App\Services\FinanceService;
-use App\Models\CostCenter;
+use App\Services\Planning\Planner;
 use App\Services\Reports\Advisor;
 use App\Services\Reports\PeriodReport;
 use Carbon\CarbonImmutable;
@@ -195,7 +197,7 @@ class Assistant
             $billMonth = $p['bill_month'] ?? null;
             $desc = (string) $p['description'];
             if ($billMonth === null && ($billMonth = (new PlanningRules($this->rules))->monthNamed(CategoryGuesser::norm($desc), CarbonImmutable::today())) !== null) {
-                $desc = trim(preg_replace('/\b(de|do|em|no)?\s*('.implode('|', array_map(fn ($m) => \Illuminate\Support\Str::ascii($m), Months::NAMES)).'|'.implode('|', Months::NAMES).')\b.*$/iu', '', $desc) ?? $desc);
+                $desc = trim(preg_replace('/\b(de|do|em|no)?\s*('.implode('|', array_map(fn ($m) => Str::ascii($m), Months::NAMES)).'|'.implode('|', Months::NAMES).')\b.*$/iu', '', $desc) ?? $desc);
             }
             $open = $this->findOpenBills($company, $desc, $p['intent'] !== 'pagar', $billMonth);
             if ($open->count() === 1 && $p['amount_cents'] && $p['amount_cents'] < $open->first()->amount_cents) {
@@ -203,13 +205,13 @@ class Assistant
                 $e = $open->first();
 
                 return $this->ask($s, ['kind' => 'pay_mode', 'entry_id' => $e->id, 'amount_cents' => $p['amount_cents'], 'forma' => $p['payment_method'] ?? null],
-                    '💳 '.$this->billLine($e).($e->competence !== CarbonImmutable::today()->format('Y-m') ? ' — '.Months::label($e->competence) : '')."
-Você pagou ".Money::brl($p['amount_cents']).". Como registro?
-"
-                    .'1 - Pagamento parcial (fica '.Money::brl($e->amount_cents - $p['amount_cents'])." em aberto)
-2 - Conta quitada com desconto de ".Money::brl($e->amount_cents - $p['amount_cents'])."
+                    '💳 '.$this->billLine($e).($e->competence !== CarbonImmutable::today()->format('Y-m') ? ' — '.Months::label($e->competence) : '').'
+Você pagou '.Money::brl($p['amount_cents']).'. Como registro?
+'
+                    .'1 - Pagamento parcial (fica '.Money::brl($e->amount_cents - $p['amount_cents']).' em aberto)
+2 - Conta quitada com desconto de '.Money::brl($e->amount_cents - $p['amount_cents']).'
 
-Responda 1 ou 2 (ou NÃO para cancelar).", $p);
+Responda 1 ou 2 (ou NÃO para cancelar).', $p);
             }
             if ($open->count() === 1) {
                 if (! empty($p['ai']) && ! $confirmed) {
@@ -417,7 +419,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
             $prev = ['paid' => $e->paid, 'amount_cents' => $e->amount_cents, 'paid_at' => $e->paid_at?->toDateString()];
             try {
                 $r = $this->finance->pay($e, $a['amount_cents'] ?? null, (bool) ($a['settle'] ?? false), $a['forma'] ?? null, $channel);
-            } catch (\App\Core\Support\BusinessRule $ex) {
+            } catch (BusinessRule $ex) {
                 return $this->out('⚠️ '.$ex->getMessage(), 'pagar');
             }
             $e = $r['entry'];
@@ -681,7 +683,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
 
         if ($p['intent'] === 'resumo') {
             // 1.1.14: mesmos números do saldo e do painel (Planner::position — pago pelo regime de caixa)
-            $pos = app(\App\Services\Planning\Planner::class)->position($ids, $today);
+            $pos = app(Planner::class)->position($ids, $today);
 
             return $this->out('📊 Resumo de '.$pos['label'].$scope.":\nEntradas: ".Money::brl($pos['income'])."\nPago no mês: ".Money::brl($pos['paid'])
                 .($pos['paid_prev'] ? ' (inclui '.Money::brl($pos['paid_prev']).' de contas de meses anteriores)' : '')
@@ -778,7 +780,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
         // 1.1.14: REGIME DE CAIXA — números únicos (Planner::position), os mesmos do painel, do consultor e do "posso gastar":
         //  realizado = entradas recebidas − despesas PAGAS NO MÊS pela data efetiva (inclui contas antigas quitadas agora);
         //  previsto  = realizado + entradas a receber − contas do mês a pagar − contas atrasadas de meses anteriores.
-        $pos = app(\App\Services\Planning\Planner::class)->position($ids, $today, $m);
+        $pos = app(Planner::class)->position($ids, $today, $m);
         $out = '💰 Saldo de '.$pos['label'].$scope.":\n✅ *Realizado* (já entrou e já saiu)\nEntradas recebidas: ".Money::brl($pos['received'])."\nDespesas pagas: ".Money::brl($pos['paid'])
             .($pos['paid_prev'] ? ' (inclui '.Money::brl($pos['paid_prev']).' de contas de meses anteriores pagas neste mês)' : '')
             ."\n*Saldo: ".Money::brl($pos['realized_balance']).'*'
@@ -856,7 +858,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
             try {
                 $e = $this->finance->decide($id, $approve, $s['channel'] === 'whatsapp' ? 'whatsapp' : 'web');
                 $done[] = $e->description.' — '.Money::brl($e->amount_cents);
-            } catch (\App\Core\Support\BusinessRule) {
+            } catch (BusinessRule) {
                 // já decidido por outra pessoa: segue
             }
         }
@@ -1129,7 +1131,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
         $this->lastCompany = $company->name;
         // período só quando o cliente citou um (o padrão das consultas não conta)
         $period = ! empty($p['period']['from']) && ! empty($p['period']['to']) && $this->rules->periodMentioned(MessageInterpreter::normalize($text), $today) ? $p['period'] : null;
-        if ($this->aiBlockedReason($s) !== null || ! \App\Models\CompanySetting::planningFor($company->id)['consultant']) {
+        if ($this->aiBlockedReason($s) !== null || ! CompanySetting::planningFor($company->id)['consultant']) {
             return $this->out($this->advisor->savings($company, $today, $s['account_id'], false, $period), 'economia');
         }
         $facts = $this->advisor->facts($company, $today, $period);
@@ -1211,7 +1213,7 @@ Responda 1 ou 2 (ou NÃO para cancelar).", $p);
             return $this->ask($s, ['kind' => 'entity', 'options' => $companies->pluck('id')->all()],
                 "De qual entidade?\n".$companies->values()->map(fn ($c, $i) => ($i + 1).' - '.($c->isPerson() ? '👤 ' : '🏢 ').$c->label())->implode("\n")."\n\nResponda com o número.", $p);
         }
-        $useAi = $this->canUseAi($s) && \App\Models\CompanySetting::planningFor($company->id)['consultant'];   // 1.1.12: consultoria personalizada é opcional
+        $useAi = $this->canUseAi($s) && CompanySetting::planningFor($company->id)['consultant'];   // 1.1.12: consultoria personalizada é opcional
         $this->lastCompany = $company->name;
         $text = match ($p['intent']) {
             'comparar' => $this->advisor->compare($company, (int) ($p['months'] ?? 3), $today, $s['account_id'], $useAi),

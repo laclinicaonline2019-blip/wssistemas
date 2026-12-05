@@ -10,7 +10,6 @@ use App\Models\Entry;
 use App\Services\Assistant\AiInterpreter;
 use App\Services\CategoryGuesser;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Collection;
 
 /**
  * Consultor financeiro (1.1.9) — "onde posso economizar?", "maiores gastos", "compare os últimos 3 meses",

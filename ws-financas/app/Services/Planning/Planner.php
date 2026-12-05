@@ -7,8 +7,10 @@ use App\Core\Support\Months;
 use App\Models\Budget;
 use App\Models\Company;
 use App\Models\CompanySetting;
+use App\Models\Debt;
 use App\Models\Entry;
 use App\Models\FinancialGoal;
+use App\Models\GoalContribution;
 use App\Models\NotificationLog;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
@@ -114,7 +116,7 @@ class Planner
         return ['open' => $open, 'overdue' => $overdue, 'upcoming' => $upcoming, 'previous_months' => $prev,
             'overdue_total' => (int) $overdue->sum('amount_cents'), 'upcoming_total' => (int) $upcoming->sum('amount_cents'),
             'previous_total' => (int) $prev->sum('amount_cents'), 'total' => (int) $open->sum('amount_cents'), 'by_month' => $months,
-            'debts_registered' => (int) \App\Models\Debt::query()->whereIn('company_id', $companyIds)->sum('balance_cents')];
+            'debts_registered' => (int) Debt::query()->whereIn('company_id', $companyIds)->sum('balance_cents')];
     }
 
     /** Situação das metas financeiras: guardado (só aportes informados), falta, %, contribuição necessária por mês. */
@@ -124,7 +126,7 @@ class Planner
             $saved = $g->savedCents();
             if ($g->kind === 'economia_mensal') {
                 $pos = $this->position([$g->company_id], $today);
-                $done = (int) \App\Models\GoalContribution::query()->where('goal_id', $g->id)->whereBetween('date', [$today->startOfMonth()->toDateString(), $today->endOfMonth()->toDateString()])->sum('amount_cents');
+                $done = (int) GoalContribution::query()->where('goal_id', $g->id)->whereBetween('date', [$today->startOfMonth()->toDateString(), $today->endOfMonth()->toDateString()])->sum('amount_cents');
 
                 return ['goal' => $g, 'name' => $g->name, 'kind' => $g->kind, 'target' => $g->target_cents, 'saved' => max(0, $done), 'remaining' => max(0, $g->target_cents - $done),
                     'pct' => $g->target_cents ? round(max(0, $done) * 100 / $g->target_cents, 1) : 0, 'monthly' => $g->target_cents,
@@ -141,6 +143,7 @@ class Planner
 
     /**
      * Registra um alerta só se ainda não foi registrado (chave única) — sem repetição mesmo com mensagens simultâneas.
+     *
      * @return bool true = primeira vez
      */
     public function once(Company $company, string $kind, string $key, string $channel, string $detail, string $status = 'enviado'): bool

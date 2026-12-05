@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Core\Audit\AuditLogger;
+use App\Models\Account;
 use App\Models\CompanySetting;
 use App\Models\Debt;
 use App\Models\Entry;
@@ -17,12 +18,16 @@ use Tests\TestCase;
 /** Cadastro, login, 2FA, cabeçalhos, importação local, backup e auditoria. */
 class PlatformTest extends TestCase
 {
-    public function test_cadastro_self_service_com_teste_gratis(): void
+    /** 1.1.18: sem teste grátis — o cadastro fica aguardando pagamento e o painel só abre depois dele. */
+    public function test_cadastro_self_service_sem_teste_gratis(): void
     {
-        $this->post('/cadastro', ['person_type' => 'pf', 'name' => 'Maria Silva', 'admin_name' => 'Maria', 'email' => 'maria@t.local', 'password' => 'Senha@Forte123',
-            'password_confirmation' => 'Senha@Forte123', 'plan' => 'basico', 'cycle' => 'monthly', 'accept' => '1'])->assertRedirect('/app');
+        $this->post('/cadastro', $this->signupData(['person_type' => 'pf', 'name' => 'Maria Silva', 'email' => 'maria@t.local', 'plan' => 'basico', 'cycle' => 'monthly']))
+            ->assertRedirect(route('onboarding'));
+        $this->assertSame('pending', Subscription::query()->value('status'));
+        $this->get('/app')->assertRedirect(route('onboarding'));
+        $this->payFirstInvoice(Account::query()->sole());
         $this->get('/app')->assertOk()->assertSee('WS Finanças em Dia');
-        $this->assertSame('trialing', Subscription::query()->value('status'));
+        $this->assertSame('active', Subscription::query()->value('status'));
     }
 
     public function test_login_bloqueio_e_mensagem_neutra(): void

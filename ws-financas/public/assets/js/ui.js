@@ -41,3 +41,21 @@ document.addEventListener("click", e => {
   });
   document.querySelectorAll("[data-plan-cycle]").forEach(sync);
 })();
+// 1.1.18 — contratação: consulta a situação (WhatsApp ativado? pagamento confirmado?) e avança sozinha.
+(function () {
+  const box = document.querySelector("[data-onboarding-status]"); if (!box) return;
+  const step = box.dataset.step; if (step !== "whatsapp" && step !== "pagamento") return;
+  let n = 0;
+  const tick = () => {
+    if (n++ > 360) return; // ~30 min
+    fetch(box.dataset.onboardingStatus, { headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then(r => r.ok ? r.json() : null).then(s => {
+        if (!s) return;
+        if (step === "whatsapp" && s.whatsapp === "ativado") { const l = box.querySelector("[data-wa-status]"); if (l) { l.textContent = "✅ WhatsApp ativado! Seguindo para o pagamento…"; l.classList.add("ok"); } setTimeout(() => location.reload(), 1500); return; }
+        if (step === "whatsapp" && s.whatsapp === "expirado") { location.reload(); return; }
+        if (s.pago) { const l = box.querySelector("[data-pay-status]"); if (l) { l.textContent = "✅ Pagamento confirmado! Liberando o acesso…"; l.classList.add("ok"); } setTimeout(() => { location.href = location.pathname + "?ok=1"; }, 1500); return; }
+        setTimeout(tick, 5000);
+      }).catch(() => setTimeout(tick, 10000));
+  };
+  setTimeout(tick, 4000);
+})();

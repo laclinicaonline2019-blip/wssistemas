@@ -38,11 +38,18 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.17 1.1.1   # → dist/ws-financas-1.1.17.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.18 1.1.1   # → dist/ws-financas-1.1.18.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## 1.1.18 (contratação com pagamento antecipado)
+- Sem teste grátis: a conta nasce **aguardando pagamento** e o acesso é liberado sozinho na confirmação do pagamento. Antes disso, navegador, API e WhatsApp ficam bloqueados, sem exceção. A cortesia é concedida só pelo proprietário.
+- Cadastro em etapas para celular: dados (PF/PJ) → plano (preços mensal/anual do painel) → ativação do WhatsApp (código enviado pelo próprio cliente) → pagamento (Asaas) → liberação.
+- WhatsApp: o sistema nunca inicia a conversa. Envios automáticos só com autorização, dentro da janela de 24 h ou com modelo aprovado. PARAR / RECEBER AVISOS. Diagnóstico do modo "simulado".
+- IA externa desligada por padrão (estrutura mantida). API pública de planos para o site comercial. Termos e política com versão registrada no aceite. Indicadores e exclusão segura de contas de teste.
+- Migração **somente aditiva** (5 tabelas novas). Relatório: [docs/RELATORIO-1.1.18.md](docs/RELATORIO-1.1.18.md). Testes: [docs/RELATORIO-TESTES-1.1.18.md](docs/RELATORIO-TESTES-1.1.18.md).
 
 ## 1.1.17 (preço por modalidade no cadastro)
 - Página de cadastro: ao trocar a cobrança entre **mensal** e **anual**, o campo Plano mostra na hora o preço daquela modalidade, inclusive nos planos com e sem IA, sempre com os valores do painel do proprietário. Nenhum preço fica fixo no código.

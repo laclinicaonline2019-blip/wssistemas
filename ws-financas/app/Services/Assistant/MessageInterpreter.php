@@ -353,6 +353,7 @@ class MessageInterpreter
             .'estou devendo|to devendo|tou devendo|tamo devendo|estamos devendo|ficou em aberto|ficou aberta|nao quitad\w*|a vencer|vai vencer|vence (amanha|hoje|dia|em|no|na))\b/u', $n)) {
             return true;
         }
+
         // "conta atrasada" / "venceu" sem verbo afirmativo de pagamento
         // ("acabei de pagar aquela conta que tava em aberto" é pagamento)
         return (bool) preg_match('/\b(atrasad\w*|em atraso|venceu|vencid\w*|em aberto|pendente)\b/u', $n)
@@ -599,7 +600,7 @@ class MessageInterpreter
         if ($v === null) {
             // resposta só com o número ("120"): o leitor de valores pede contexto; aqui aceita o número sozinho
             if (preg_match('/^\s*(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(?:reais)?\s*$/iu', $prep['text'], $m)) {
-                return \App\Core\Support\Money::parse($m[1]);
+                return Money::parse($m[1]);
             }
 
             return null;

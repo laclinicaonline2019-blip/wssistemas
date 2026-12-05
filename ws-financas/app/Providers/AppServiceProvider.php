@@ -57,6 +57,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('install', fn (Request $r) => Limit::perMinute(40)->by('install|'.$r->ip()));
         RateLimiter::for('install-code', fn (Request $r) => Limit::perMinutes(10, 10)->by('install-code|'.$r->ip()));
         RateLimiter::for('signup', fn (Request $r) => Limit::perHour(10)->by($r->ip()));
+        RateLimiter::for('public-api', fn (Request $r) => Limit::perMinute(120)->by('pub|'.$r->ip()));
         RateLimiter::for('api', fn (Request $r) => Limit::perMinute(240)->by($r->user()?->id ?: $r->ip()));
         RateLimiter::for('webhooks', fn (Request $r) => Limit::perMinute(600)->by($r->ip()));
         RateLimiter::for('assistant', fn (Request $r) => Limit::perMinute(40)->by($r->user()?->id ?: $r->ip()));

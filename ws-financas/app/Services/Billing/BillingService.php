@@ -6,6 +6,8 @@ use App\Core\Audit\AuditLogger;
 use App\Core\Support\BusinessRule;
 use App\Core\Support\Money;
 use App\Models\Account;
+use App\Models\AccountCourtesy;
+use App\Models\AccountMeta;
 use App\Models\Company;
 use App\Models\Invoice;
 use App\Models\Membership;
@@ -14,7 +16,9 @@ use App\Models\Subscription;
 use App\Models\SubscriptionAi;
 use App\Models\SubscriptionEvent;
 use App\Services\Ai\AiGateway;
+use App\Services\WhatsApp\ProactiveMessenger;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -49,6 +53,83 @@ class BillingService
         $this->event($account, $free ? 'plano_gratuito' : 'teste_iniciado', null, $sub->status, ['plano' => $plan->code, 'dias' => $days, 'com_ia' => $withAi]);
 
         return $sub;
+    }
+
+    /**
+     * 1.1.18 — cadastro sem teste grátis: a assinatura nasce "aguardando pagamento" (sem acesso às funções do sistema)
+     * e só fica ativa com o pagamento confirmado. Plano de preço zero (gratuito) fica ativo direto, sem cobrança.
+     */
+    public function startPending(Account $account, Plan $plan, string $cycle = 'monthly', bool $withAi = false): Subscription
+    {
+        $withAi = $withAi && $plan->aiOffer() !== null;
+        $free = $plan->isFree($cycle, $withAi);
+        $sub = Subscription::query()->create([
+            'account_id' => $account->id, 'plan_id' => $plan->id, 'cycle' => $cycle, 'status' => $free ? 'active' : 'pending',
+            'price_cents' => $plan->priceFor($cycle, $withAi), 'trial_ends_at' => null, 'current_period_end' => null, 'gateway' => $this->gateway()->name(),
+        ]);
+        $this->setAi($sub, $withAi);
+        $this->event($account, $free ? 'plano_gratuito' : 'aguardando_pagamento', null, $sub->status, ['plano' => $plan->code, 'ciclo' => $cycle, 'com_ia' => $withAi]);
+
+        return $sub;
+    }
+
+    /** 1.1.18 — escolha do plano no cadastro (antes do primeiro pagamento): só ajusta a assinatura local. */
+    public function choosePending(Account $account, Plan $plan, string $cycle, bool $withAi = false): Subscription
+    {
+        $sub = $account->subscription ?? throw new BusinessRule('Cliente sem assinatura.');
+        if ($sub->status !== 'pending' || $sub->gateway_subscription_id) {
+            if ($sub->gateway_subscription_id && $sub->status === 'pending') {
+                // cobrança já gerada no Asaas: a troca segue a regra de alteração (valor e ciclo atualizados lá, sem nova cobrança)
+                return $this->changePlan($account, $plan, $cycle, false, $withAi);
+            }
+            throw new BusinessRule('O plano desta conta já está contratado. Para mudar, use Assinatura.');
+        }
+        $this->assertFits($account, $plan);
+        $withAi = $withAi && $plan->aiOffer() !== null;
+        $free = $plan->isFree($cycle, $withAi);
+        $sub->fill(['plan_id' => $plan->id, 'cycle' => $cycle, 'price_cents' => $plan->priceFor($cycle, $withAi), 'status' => $free ? 'active' : 'pending'])->save();
+        $sub->setRelation('plan', $plan);
+        $this->setAi($sub, $withAi);
+        $this->event($account, $free ? 'plano_gratuito' : 'plano_escolhido', 'pending', $sub->status, ['plano' => $plan->code, 'ciclo' => $cycle, 'com_ia' => $withAi, 'valor' => $sub->price_cents]);
+
+        return $sub;
+    }
+
+    /**
+     * 1.1.18 — pagamento do cadastro: gera (uma única vez) a assinatura no Asaas e devolve a cobrança em aberto, com o
+     * link de pagamento (Pix, boleto ou cartão, conforme habilitado na conta Asaas). Clique duplo, página reaberta ou
+     * duas abas não geram cobrança repetida: trava por conta + reaproveitamento da assinatura/cobrança existentes.
+     */
+    public function checkout(Account $account): ?Invoice
+    {
+        $lock = Cache::lock('wsf:checkout:'.$account->id, 60);
+        if (! $lock->get()) {
+            throw new BusinessRule('Já estamos gerando a sua cobrança. Aguarde alguns segundos e atualize a página.');
+        }
+        try {
+            $account->refresh()->load('subscription.plan');
+            $sub = $account->subscription ?? throw new BusinessRule('Cliente sem assinatura.');
+            if ($sub->status !== 'pending') {
+                return null;   // já ativa (ou gratuita): nada a cobrar
+            }
+            $open = fn () => Invoice::query()->where('subscription_id', $sub->id)->whereIn('status', ['pending', 'overdue'])->latest('due_date')->first();
+            if (! $sub->gateway_subscription_id || $sub->gateway !== $this->gateway()->name()) {
+                $this->subscribe($account, $sub->plan, $sub->cycle, $account->subscriptionWithAi());
+                $sub->refresh();
+            }
+            if (! $open() && $sub->gateway === 'asaas' && $sub->gateway_subscription_id) {
+                foreach ($this->gateway()->listPayments($sub) as $p) {
+                    $this->applyPayment($p);
+                }
+            }
+            if (! $open() && $sub->gateway === 'mock') {
+                $this->createLocalInvoice($sub, today()->toDateString());
+            }
+
+            return $open();
+        } finally {
+            $lock->release();
+        }
     }
 
     /** Opção "com IA" da assinatura (1.1.9). */
@@ -99,7 +180,13 @@ class BillingService
             $gw = $this->gateway();
             if ($sub->gateway_subscription_id && $sub->gateway === $gw->name()) {
                 $gw->updateSubscription($sub, $sub->price_cents, $cycle);
+            } elseif (Cache::has($marker = 'wsf:asaas:criando:'.$sub->id) && ($existing = $gw->findSubscription($sub))) {
+                // 1.1.18: uma tentativa anterior chegou a pedir a criação no Asaas e não terminou (resposta perdida, erro
+                // depois do envio): a assinatura de lá é reaproveitada pela referência externa, sem criar outra
+                [$customer, $gwSub] = $existing;
+                $sub->fill(['gateway' => $gw->name(), 'gateway_customer_id' => $customer, 'gateway_subscription_id' => $gwSub]);
             } else {
+                Cache::put($marker, 1, now()->addDays(2));
                 [$customer, $gwSub] = $gw->createSubscription($account, $sub, $first->toDateString());
                 $sub->fill(['gateway' => $gw->name(), 'gateway_customer_id' => $customer, 'gateway_subscription_id' => $gwSub]);
             }
@@ -107,7 +194,9 @@ class BillingService
                 $sub->status = 'past_due';
                 $sub->past_due_since ??= today();
             }
+            // 1.1.18: assinatura do cadastro continua "aguardando pagamento" até a confirmação do Asaas
             $sub->save();
+            DB::afterCommit(fn () => Cache::forget('wsf:asaas:criando:'.$sub->id));
             if ($gw->name() === 'mock' && ! $sub->invoices()->whereIn('status', ['pending', 'overdue'])->exists()) {
                 $this->createLocalInvoice($sub, $first->toDateString());
             }
@@ -152,7 +241,11 @@ class BillingService
         }
     }
 
-    /** Pagamento vindo do webhook/sincronização (já confirmado na API). */
+    /**
+     * Pagamento vindo do webhook/sincronização (já reconsultado na API do Asaas — nunca só o corpo do webhook).
+     * 1.1.18: antes de liberar o acesso confere cobrança × assinatura × cliente × valor; processamento repetido do mesmo
+     * pagamento (webhook duplicado, sincronização) não ativa nem cobra duas vezes; estorno/chargeback retira o acesso.
+     */
     public function applyPayment(array $p): ?Invoice
     {
         $sub = $p['subscription'] ? Subscription::query()->where('gateway_subscription_id', $p['subscription'])->first() : null;
@@ -163,17 +256,30 @@ class BillingService
         }
 
         return DB::transaction(function () use ($p, $sub, $invoice) {
+            $sub = Subscription::query()->whereKey($sub->id)->lockForUpdate()->first();
+            $invoice = $invoice ? Invoice::query()->whereKey($invoice->id)->lockForUpdate()->first() : null;
             $invoice ??= new Invoice(['account_id' => $sub->account_id, 'subscription_id' => $sub->id, 'gateway_payment_id' => $p['id'],
                 'description' => 'Assinatura '.$sub->plan->name.' ('.($sub->cycle === 'yearly' ? 'anual' : 'mensal').')']);
             $wasPaid = $invoice->status === 'paid';
+            $problem = $this->paymentProblem($sub, $p);
             $invoice->fill(['amount_cents' => $p['amount_cents'], 'due_date' => $p['due_date'], 'status' => $p['status'], 'billing_type' => $p['billing_type'], 'invoice_url' => $p['invoice_url']]);
             if ($p['status'] === 'paid' && ! $invoice->paid_at) {
                 $invoice->paid_at = $p['paid_at'] ? CarbonImmutable::parse($p['paid_at']) : now();
             }
+            if ($p['status'] === 'paid' && $problem) {
+                $invoice->paid_note = mb_substr('não liberado automaticamente: '.$problem, 0, 250);
+            }
             $invoice->save();
 
             if ($p['status'] === 'paid' && ! $wasPaid) {
-                $this->markPaid($sub, $invoice);
+                if ($problem) {
+                    // pagamento que não confere: fica registrado, mas o acesso NÃO é liberado (o proprietário confere e dá baixa)
+                    $this->event($sub->account, 'pagamento_divergente', $sub->status, $sub->status, ['fatura' => $invoice->id, 'motivo' => $problem, 'valor' => $invoice->amount_cents, 'esperado' => $sub->price_cents]);
+                } else {
+                    $this->markPaid($sub, $invoice);
+                }
+            } elseif ($p['status'] === 'refunded' && $wasPaid) {
+                $this->refunded($sub, $invoice);
             } elseif ($p['status'] === 'overdue' && in_array($sub->status, ['active', 'trialing'], true)) {
                 $from = $sub->status;
                 $sub->update(['status' => 'past_due', 'past_due_since' => $invoice->due_date]);
@@ -184,12 +290,48 @@ class BillingService
         });
     }
 
+    /** 1.1.18 — motivo para NÃO liberar automaticamente (null = confere). */
+    private function paymentProblem(Subscription $sub, array $p): ?string
+    {
+        if (! empty($p['subscription']) && $sub->gateway_subscription_id && $p['subscription'] !== $sub->gateway_subscription_id) {
+            return 'cobrança de outra assinatura';
+        }
+        if (! empty($p['customer']) && $sub->gateway_customer_id && $p['customer'] !== $sub->gateway_customer_id) {
+            return 'cliente do Asaas diferente do cadastrado';
+        }
+        if (! empty($p['external_reference']) && $p['external_reference'] !== $sub->id) {
+            return 'referência externa diferente da assinatura';
+        }
+        if ((int) $p['amount_cents'] < (int) $sub->price_cents) {
+            return 'valor pago ('.Money::brl((int) $p['amount_cents']).') menor que o do plano ('.Money::brl((int) $sub->price_cents).')';
+        }
+
+        return null;
+    }
+
+    /** 1.1.18 — estorno/chargeback de um pagamento confirmado: o acesso é retirado (dados preservados). */
+    private function refunded(Subscription $sub, Invoice $invoice): void
+    {
+        $account = $sub->account;
+        $otherPaid = Invoice::query()->where('subscription_id', $sub->id)->where('status', 'paid')->whereKeyNot($invoice->id)->exists();
+        $from = $sub->status;
+        if (! $otherPaid) {
+            // era o primeiro pagamento: volta a "aguardando pagamento" (sem acesso)
+            $sub->update(['status' => 'pending', 'current_period_end' => null]);
+        } else {
+            $sub->update(['status' => 'suspended']);
+            $account->update(['status' => 'suspended', 'status_reason' => 'estorno']);
+        }
+        $this->event($account, 'pagamento_estornado', $from, $sub->status, ['fatura' => $invoice->id, 'valor' => Money::brl((int) $invoice->amount_cents)]);
+    }
+
     public function markInvoicePaidManually(Invoice $invoice, string $note, ?string $userId): void
     {
-        if ($invoice->status === 'paid') {
+        if ($invoice->status === 'paid' && ! str_starts_with((string) $invoice->paid_note, 'não liberado')) {
             return;
         }
-        $invoice->update(['status' => 'paid', 'paid_at' => now(), 'billing_type' => $invoice->billing_type ?? 'MANUAL', 'paid_note' => mb_substr($note, 0, 250)]);
+        // 1.1.18: também confirma, após conferência do proprietário, um pagamento recebido que não foi liberado automaticamente
+        $invoice->update(['status' => 'paid', 'paid_at' => $invoice->paid_at ?? now(), 'billing_type' => $invoice->billing_type ?? 'MANUAL', 'paid_note' => mb_substr($note, 0, 250)]);
         $this->markPaid($invoice->subscription, $invoice, $userId);
     }
 
@@ -202,10 +344,16 @@ class BillingService
         $sub->update(['status' => 'active', 'past_due_since' => null, 'trial_ends_at' => null,
             'current_period_end' => max($end->toDateString(), (string) $sub->current_period_end?->toDateString())]);
         $account = $sub->account;
-        if ($account->status === 'suspended' && $account->status_reason === 'inadimplencia') {
+        if ($account->status === 'suspended' && in_array($account->status_reason, ['inadimplencia', 'estorno'], true)) {
             $account->update(['status' => 'active', 'status_reason' => null]);
         }
         $this->event($account, 'pagamento_confirmado', $from, 'active', ['fatura' => $invoice->id, 'valor' => Money::brl($invoice->amount_cents)], $userId);
+        if ($from === 'pending') {
+            // 1.1.18: primeiro pagamento do cadastro → acesso liberado automaticamente
+            $this->event($account, 'acesso_liberado', 'pending', 'active', ['plano' => $sub->plan->code, 'ciclo' => $sub->cycle], $userId);
+            AccountMeta::for($account->id)->update(['signup_step' => 'concluido', 'onboarding_done_at' => now()]);
+            DB::afterCommit(fn () => app(ProactiveMessenger::class)->subscriptionNotice($account, '✅ *Pagamento confirmado!* Seu acesso ao WS Finanças em Dia está liberado. Já pode lançar e consultar por aqui. Digite *ajuda* para ver exemplos.'));
+        }
         try {
             // 1.1.15: renovação confirmada → os lembretes que ainda não saíram para este vencimento são cancelados na hora
             app(RenewalReminders::class)->cancelRemaining($sub, [CarbonImmutable::parse($invoice->due_date)->toDateString(), $oldEnd]);
@@ -223,7 +371,7 @@ class BillingService
         $stats = ['sincronizadas' => 0, 'suspensas' => 0, 'canceladas' => 0, 'vencidas' => 0];
         $grace = (int) config('wsf.billing.grace_days');
 
-        foreach (Subscription::query()->with('account', 'plan')->whereIn('status', ['trialing', 'active', 'past_due'])->get() as $sub) {
+        foreach (Subscription::query()->with('account', 'plan')->whereIn('status', ['pending', 'trialing', 'active', 'past_due'])->get() as $sub) {
             if ((int) $sub->price_cents === 0 && ! $sub->gateway_subscription_id) {
                 continue;   // plano gratuito (1.1.9): sem cobrança, sem fim de teste nem atraso
             }
@@ -237,6 +385,9 @@ class BillingService
                     // sem conexão: tenta na próxima rodada
                 }
                 $sub->refresh();
+            }
+            if ($sub->status === 'pending') {
+                continue;   // 1.1.18: aguardando o 1º pagamento — sem acesso, nada a suspender
             }
             if ($sub->gateway === 'mock') {
                 $n = Invoice::query()->where('subscription_id', $sub->id)->where('status', 'pending')->where('due_date', '<', today())->update(['status' => 'overdue']);
@@ -257,7 +408,7 @@ class BillingService
 
                 continue;
             }
-            if ($sub->status === 'past_due' && $sub->past_due_since && $sub->past_due_since->copy()->addDays($grace)->lt(today())) {
+            if ($sub->status === 'past_due' && $sub->past_due_since && $sub->past_due_since->copy()->addDays($grace)->lt(today()) && ! $sub->account->courtesy()) {
                 $this->suspend($sub->account, 'inadimplencia', null);
                 $stats['suspensas']++;
             }
@@ -307,6 +458,30 @@ class BillingService
         $account->update(['status' => 'canceled', 'status_reason' => $reason, 'canceled_at' => now(),
             'purge_after' => now()->addDays((int) config('wsf.lgpd.retention_days_after_cancel'))]);
         $this->event($account, 'cancelada', $from ?? null, 'canceled', ['motivo' => $reason, 'exclusao_em' => $account->purge_after->toDateString()], $userId);
+    }
+
+    /** 1.1.18 — cortesia (só pelo proprietário): $days null = prazo indeterminado. Libera o acesso sem cobrança. */
+    public function grantCourtesy(Account $account, ?int $days, string $reason, ?string $userId): AccountCourtesy
+    {
+        AccountCourtesy::query()->where('account_id', $account->id)->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_by' => $userId]);
+        $c = AccountCourtesy::query()->create(['account_id' => $account->id, 'starts_at' => now(), 'ends_at' => $days ? now()->addDays($days)->endOfDay() : null,
+            'reason' => mb_substr($reason, 0, 200) ?: null, 'granted_by' => $userId]);
+        if ($account->status === 'suspended' && in_array($account->status_reason, ['inadimplencia', 'estorno'], true)) {
+            $account->update(['status' => 'active', 'status_reason' => null]);
+        }
+        $account->forgetCourtesy();
+        $this->event($account, 'cortesia_concedida', $account->subscription?->status, $account->subscription?->status, ['prazo' => $c->label(), 'motivo' => $c->reason], $userId);
+
+        return $c;
+    }
+
+    public function revokeCourtesy(Account $account, ?string $userId): void
+    {
+        $n = AccountCourtesy::query()->where('account_id', $account->id)->whereNull('revoked_at')->update(['revoked_at' => now(), 'revoked_by' => $userId]);
+        $account->forgetCourtesy();
+        if ($n) {
+            $this->event($account, 'cortesia_encerrada', null, null, [], $userId);
+        }
     }
 
     public function extendTrial(Account $account, int $days, ?string $userId): void

@@ -83,6 +83,11 @@
       <div class="table-wrap"><table class="t small"><tbody>
         @foreach ($wa['config'] as $c)<tr><td><span class="pill {{ $c['ok'] ? 'ok' : 'warn' }}">{{ $c['ok'] ? 'OK' : 'conferir' }}</span> {{ $c['item'] }}</td><td>{{ $c['info'] }}</td></tr>@endforeach
       </tbody></table></div>
+      @if (! $wa['config'][0]['ok'])
+      <form method="post" action="{{ route('admin.system.reload_config') }}" class="inline-form mt">@csrf
+        <span class="small">Já alterou o <code>.env</code> e o modo continua "mock"? Recarregue a configuração (o <code>.env</code> não é alterado){{ $configCached ? ' — a configuração está em cache agora' : '' }}.</span>
+        <input type="password" name="password" required autocomplete="current-password" placeholder="Sua senha" aria-label="Sua senha"><button class="btn" type="submit">Recarregar configurações</button></form>
+      @endif
       <details class="edit" @if($wa['events']) open @endif><summary>Últimos eventos do webhook ({{ count($wa['events']) }})</summary>
         @if ($wa['events'])
           <div class="table-wrap"><table class="t small"><thead><tr><th>Quando</th><th>Etapa</th><th>Detalhes (sem conteúdo)</th></tr></thead><tbody>
@@ -97,9 +102,25 @@
         @forelse ($wa['last'] as $m)<tr><td class="num">{{ $m->created_at?->format('d/m H:i:s') }}</td><td>{{ $m->direction === 'in' ? 'recebida' : 'enviada' }}</td><td>{{ $m->status }}</td><td>{{ $m->intent }}</td></tr>@empty<tr><td colspan="4" class="muted">nenhuma</td></tr>@endforelse
         </tbody></table></div></details>
     </div>
+    <form class="card" method="post" action="{{ route('admin.system.whatsapp_templates') }}">@csrf<h3>WhatsApp — mensagens automáticas</h3>
+      <p class="small mt0">Relatórios, lembretes e avisos só vão para quem <b>enviou a primeira mensagem</b>, validou o número e <b>autorizou</b>. Dentro de 24 h da última mensagem do cliente vão como texto; fora disso só com um <b>modelo aprovado na Meta</b> (com uma variável de texto). Sem modelo, a mensagem espera a próxima conversa do cliente.</p>
+      <div class="form">
+      @foreach (\App\Services\WhatsApp\ProactiveMessenger::PURPOSES as $k => $label)
+        <div class="field"><label for="tpl-{{ $k }}">{{ $label }} — nome do modelo</label><input id="tpl-{{ $k }}" name="tpl[{{ $k }}][nome]" value="{{ $templates[$k]['nome'] ?? '' }}" placeholder="{{ \App\Services\WhatsApp\ProactiveMessenger::template($k)[0] ?? 'não configurado' }}"></div>
+        <div class="field"><label for="tpl-{{ $k }}-l">Idioma</label><input id="tpl-{{ $k }}-l" name="tpl[{{ $k }}][idioma]" value="{{ $templates[$k]['idioma'] ?? 'pt_BR' }}"></div>
+      @endforeach
+      </div><button class="btn primary" type="submit">Salvar modelos</button></form>
+    <form class="card" method="post" action="{{ route('admin.system.company') }}">@csrf<h3>Dados da empresa responsável</h3>
+      <p class="small mt0">Aparecem nos <a href="{{ route('terms') }}" target="_blank" rel="noopener">termos</a>, na <a href="{{ route('privacy') }}" target="_blank" rel="noopener">política de privacidade</a>, no suporte e no site. Campos vazios aparecem como "[A PREENCHER]". @unless($companyComplete)<span class="pill warn">incompleto</span>@endunless</p>
+      <div class="form">
+      @foreach (\App\Support\Legal::FIELDS as $f => $label)
+        <div class="field {{ in_array($f, ['endereco', 'razao_social'], true) ? 'full' : '' }}"><label for="emp-{{ $f }}">{{ $label }}</label><input id="emp-{{ $f }}" name="{{ $f }}" value="{{ old($f, $company[$f] ?? '') }}" maxlength="250"></div>
+      @endforeach
+      </div><button class="btn primary" type="submit">Salvar dados da empresa</button></form>
     <form class="card" method="post" action="{{ route('admin.system.settings') }}">@csrf<h3>Políticas comerciais</h3>
       <div class="form">
-        <div class="field"><label>Teste grátis (dias)</label><input type="number" name="trial_days" min="0" max="90" value="{{ $settings['trial_days'] }}"></div>
+        <input type="hidden" name="trial_days" value="{{ $settings['trial_days'] }}">
+        <p class="full small muted mt0">Desde a 1.1.18 não há teste grátis: novas contas usam o sistema só após o pagamento ou com cortesia concedida aqui no painel (Clientes → cliente → Cortesia).</p>
         <div class="field"><label>Carência antes de suspender (dias)</label><input type="number" name="grace_days" min="0" max="60" value="{{ $settings['grace_days'] }}"></div>
         <div class="field full"><label>Guardar dados após cancelamento (dias)</label><input type="number" name="retention" min="30" max="3650" value="{{ $settings['retention'] }}"></div>
       </div><button class="btn primary" type="submit">Salvar</button></form>

@@ -8,6 +8,8 @@ use App\Core\Tenancy\TenantContext;
 use App\Models\BankAccount;
 use App\Models\Membership;
 use App\Models\Plan;
+use App\Services\Ai\AiGateway;
+use App\Services\WhatsApp\OfficialNumber;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -33,6 +35,13 @@ class PageController extends Controller
         return view('pages.terms');
     }
 
+    /** 1.1.18 — canais de suporte (dados oficiais do painel; acessível antes do pagamento). */
+    public function support(): View
+    {
+        return view('pages.support', ['official' => OfficialNumber::display(),
+            'waLink' => OfficialNumber::link('Olá! Preciso de ajuda com o WS Finanças em Dia.')]);
+    }
+
     /** O painel principal (mesmo visual do WS Finanças original). */
     public function app(Request $request, TenantContext $ctx): View
     {
@@ -47,9 +56,9 @@ class PageController extends Controller
                 'contas' => BankAccount::query()->where('active', true)->orderBy('name')->get(['id', 'company_id', 'name'])->map(fn ($b) => ['id' => $b->id, 'empresa' => $b->company_id, 'nome' => $b->name])->values(),
                 'consolidado' => (bool) $plan?->has('consolidated') && $companies->count() > 1,
                 'relatoriosAvancados' => (bool) $plan?->has('advanced_reports'),
-                'ia' => $account->aiEnabled() && app(\App\Services\Ai\AiGateway::class)->available(),
+                'ia' => $account->aiEnabled() && app(AiGateway::class)->available(),
                 'whatsapp' => (bool) $plan?->has('whatsapp'),
-                'whatsappNumero' => \App\Services\WhatsApp\OfficialNumber::display(),
+                'whatsappNumero' => OfficialNumber::display(),
                 'podeLancar' => Permissions::can('financeiro.lancar') && $account->canWrite(),
                 'podeExportar' => Permissions::can('relatorios.exportar'),
                 'bloqueado' => ! $account->canWrite(),

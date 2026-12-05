@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Account;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Notifications\ResetPasswordNotification;
@@ -20,8 +21,8 @@ class TwoFactorOptionalAndPtBrTest extends TestCase
 
     private function signup(string $email, bool $twoFactor)
     {
-        return $this->post('/cadastro', ['person_type' => 'pf', 'name' => 'Cliente '.$email, 'admin_name' => 'Fulano', 'email' => $email, 'password' => self::PW,
-            'password_confirmation' => self::PW, 'plan' => 'profissional', 'cycle' => 'monthly', 'accept' => '1', 'two_factor' => $twoFactor ? '1' : '0']);
+        return $this->post('/cadastro', $this->signupData(['person_type' => 'pf', 'name' => 'Cliente '.$email, 'email' => $email, 'password' => self::PW,
+            'password_confirmation' => self::PW, 'plan' => 'profissional', 'cycle' => 'monthly', 'two_factor' => $twoFactor ? '1' : '0']));
     }
 
     private function otp(User $u): string
@@ -52,7 +53,9 @@ class TwoFactorOptionalAndPtBrTest extends TestCase
     public function test_cadastro_sem_2fa_entra_direto_e_faz_login_so_com_senha(): void
     {
         config(['wsf.security.platform_admin_2fa' => true, 'wsf.security.account_admin_2fa' => false]);
-        $this->signup('sem2fa@teste.local', false)->assertRedirect('/app');
+        $this->signup('sem2fa@teste.local', false)->assertRedirect(route('onboarding'));
+        $this->get('/app')->assertRedirect(route('onboarding'));   // 1.1.18: painel só depois do pagamento
+        $this->payFirstInvoice(Account::query()->where('email', 'sem2fa@teste.local')->sole());
         $this->get('/app')->assertOk();
         $this->get('/seguranca')->assertOk()->assertSee('Desativada');
         $this->post('/sair');
@@ -74,6 +77,8 @@ class TwoFactorOptionalAndPtBrTest extends TestCase
         $this->get('/app')->assertRedirect(route('login'));                     // sem o código não entra
         $this->post('/entrar/verificacao', ['code' => '000000'])->assertSessionHas('error', 'Código inválido.');
         $this->post('/entrar/verificacao', ['code' => $this->otp($u)])->assertRedirect('/app');
+        $this->get('/app')->assertRedirect(route('onboarding'));                // 1.1.18: painel só após o pagamento
+        $this->payFirstInvoice(Account::query()->where('email', 'com2fa@teste.local')->sole());
         $this->get('/app')->assertOk();
     }
 

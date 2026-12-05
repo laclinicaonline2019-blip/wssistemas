@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Core\Tenancy\BelongsToAccount;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 
 /**
  * Limite (meta) de gasto de uma entidade; category '' = total de despesas (orçamento geral).
@@ -30,7 +31,7 @@ class Budget extends Model
     }
 
     /** Limite que vale no mês (específico do mês > mensal). @return \Illuminate\Support\Collection<string, Budget> por categoria */
-    public static function effective(string $companyId, string $month): \Illuminate\Support\Collection
+    public static function effective(string $companyId, string $month): Collection
     {
         $rows = static::query()->where('company_id', $companyId)->whereIn('period', ['mes', self::monthKey($month)])->get();
 

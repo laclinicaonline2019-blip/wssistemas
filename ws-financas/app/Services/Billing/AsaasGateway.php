@@ -32,6 +32,29 @@ class AsaasGateway implements BillingGateway
         return [$customer, (string) $r['id']];
     }
 
+    public function findSubscription(Subscription $sub): ?array
+    {
+        $r = $this->call(fn () => $this->client()->get('subscriptions', ['externalReference' => $sub->id, 'limit' => 10]), 'consultar a assinatura');
+        foreach ($r['data'] ?? [] as $row) {
+            if (($row['deleted'] ?? false) !== true && ($row['status'] ?? 'ACTIVE') === 'ACTIVE' && (string) ($row['externalReference'] ?? '') === (string) $sub->id) {
+                return [(string) $row['customer'], (string) $row['id']];
+            }
+        }
+
+        return null;
+    }
+
+    public function hasReceivedPayments(Subscription $sub): bool
+    {
+        foreach ($this->listPayments($sub) as $p) {
+            if ($p['status'] === 'paid' || $p['status'] === 'refunded') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public function updateSubscription(Subscription $sub, int $priceCents, string $cycle): void
     {
         $this->call(fn () => $this->client()->post('subscriptions/'.rawurlencode((string) $sub->gateway_subscription_id), [
@@ -78,12 +101,14 @@ class AsaasGateway implements BillingGateway
         return [
             'id' => (string) $p['id'],
             'subscription' => $p['subscription'] ?? null,
+            'customer' => isset($p['customer']) ? (string) $p['customer'] : null,
+            'external_reference' => isset($p['externalReference']) && $p['externalReference'] !== '' ? (string) $p['externalReference'] : null,
             'amount_cents' => (int) round(((float) ($p['value'] ?? 0)) * 100),
             'due_date' => (string) ($p['dueDate'] ?? now()->toDateString()),
             'status' => match ($status) {
                 'RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH' => 'paid',
                 'OVERDUE' => 'overdue',
-                'REFUNDED', 'REFUND_REQUESTED', 'CHARGEBACK_REQUESTED' => 'refunded',
+                'REFUNDED', 'REFUND_REQUESTED', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWAITING_CHARGEBACK_REVERSAL', 'REFUND_IN_PROGRESS' => 'refunded',
                 'DELETED' => 'canceled',
                 default => 'pending',
             },
@@ -113,7 +138,14 @@ class AsaasGateway implements BillingGateway
             throw new BusinessRule('Cobrança não configurada (ASAAS_API_KEY).', 'billing');
         }
 
-        return Http::baseUrl(config('services.asaas.sandbox') ? 'https://api-sandbox.asaas.com/v3/' : 'https://api.asaas.com/v3/')
+        $base = config('services.asaas.sandbox') ? 'https://api-sandbox.asaas.com/v3/' : 'https://api.asaas.com/v3/';
+        // 1.1.18: simulador local do Asaas para testes de homologação — ignorado em produção
+        $override = (string) config('services.asaas.url_override');
+        if ($override !== '' && config('wsf.stage') !== 'production') {
+            $base = rtrim($override, '/').'/';
+        }
+
+        return Http::baseUrl($base)
             ->withHeaders(['access_token' => $key, 'User-Agent' => 'WSFinancas'])->acceptJson()->asJson()->timeout(20);
     }
 

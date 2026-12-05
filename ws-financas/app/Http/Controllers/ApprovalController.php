@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Core\Tenancy\TenantContext;
+use App\Models\Company;
 use App\Services\FinanceService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,7 @@ class ApprovalController extends Controller
 
     public function index(): View
     {
-        return view('settings.approvals', ['list' => $this->finance->pendingList($this->ctx->companyIds()), 'multi' => \App\Models\Company::query()->where('active', true)->count() > 1]);
+        return view('settings.approvals', ['list' => $this->finance->pendingList($this->ctx->companyIds()), 'multi' => Company::query()->where('active', true)->count() > 1]);
     }
 
     public function decide(Request $request, string $entry): RedirectResponse

@@ -37,5 +37,7 @@ return [
         'api_key' => env('ASAAS_API_KEY'),
         'sandbox' => (bool) env('ASAAS_SANDBOX', true),
         'webhook_token' => env('ASAAS_WEBHOOK_TOKEN'),
+        // 1.1.18: SÓ fora da produção — aponta para um simulador local do Asaas (testes de homologação sem credenciais reais)
+        'url_override' => env('ASAAS_URL_TESTE'),
     ],
 ];

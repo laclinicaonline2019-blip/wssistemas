@@ -55,13 +55,13 @@
       @elseif ($account->subscription?->status === 'past_due')
         <div class="banner warn"><span>Há uma cobrança da assinatura em aberto. Regularize para evitar o bloqueio de novos lançamentos.</span>
           @if (can_do('assinatura.gerenciar'))<a class="btn sm" href="{{ route('billing.show') }}">Ver cobrança</a>@endif</div>
-      @elseif ($account->subscription?->status === 'trialing' && $account->subscription->trial_ends_at)
-        <div class="banner info"><span>Teste grátis até {{ $account->subscription->trial_ends_at->format('d/m/Y') }}.</span>
-          @if (can_do('assinatura.gerenciar'))<a class="btn sm" href="{{ route('billing.show') }}">Assinar</a>@endif</div>
+      @elseif ($account->subscription?->status === 'trialing' && $account->subscription->trial_ends_at && ! $account->courtesy())
+        <div class="banner info"><span>Período de avaliação até {{ $account->subscription->trial_ends_at->format('d/m/Y') }}. Para continuar usando depois dessa data, confirme a assinatura.</span>
+          @if (can_do('assinatura.gerenciar'))<a class="btn sm" href="{{ route('billing.show') }}">Assinar agora</a>@endif</div>
       @endif
       @include('partials.flash')
       @yield('content')
-      <p class="foot"><a href="{{ route('privacy') }}">Privacidade</a> · <a href="{{ route('terms') }}">Termos</a> · Suporte: {{ config('wsf.brand.support_email') }}</p>
+      <p class="foot"><a href="{{ route('privacy') }}">Privacidade</a> · <a href="{{ route('terms') }}">Termos</a> · <a href="{{ route('support') }}">Suporte</a></p>
     </div>
   </div>
 </div>

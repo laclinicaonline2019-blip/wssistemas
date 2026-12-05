@@ -2,6 +2,8 @@
 
 namespace App\Core\Security;
 
+use App\Models\AiProvider;
+use App\Services\Ai\AiGateway;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\Mime\Email;
@@ -42,8 +44,8 @@ final class SecretGuard
         // 1.1.9: chaves de IA cadastradas no painel (guardadas criptografadas) — conferidas no envio de cada e-mail
         if (self::$withStored) {
             try {
-                if (\App\Services\Ai\AiGateway::tablesReady()) {
-                    foreach (\App\Models\AiProvider::query()->get() as $p) {
+                if (AiGateway::tablesReady()) {
+                    foreach (AiProvider::query()->get() as $p) {
                         $list['Chave de IA ('.$p->code.')'] = $p->keyOrNull();
                     }
                 }
