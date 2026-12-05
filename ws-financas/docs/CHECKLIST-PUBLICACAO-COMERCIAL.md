@@ -1,18 +1,18 @@
-# Checklist de publicação comercial — WS Finanças em Dia (1.1.16)
+# Checklist de publicação comercial — WS Finanças em Dia (1.1.17)
 
-Use esta lista **depois** da homologação da 1.1.16 aprovada e **antes** de liberar a venda.
+Use esta lista **depois** da homologação da 1.1.17 aprovada e **antes** de liberar a venda.
 Marque cada item. Itens com 🔧 dependem de ação fora do sistema (Meta, Asaas, Groq, HostGator).
 Nada aqui altera planos, preços ou credenciais: são conferências.
 
 ## A. Atualização e reversão (homologação → produção)
 
-- [ ] Homologação na 1.1.16 aprovada pelo roteiro do [RELATORIO-1.1.16.md](RELATORIO-1.1.16.md), seção 7 (e o da 1.1.15, [RELATORIO-1.1.15.md](RELATORIO-1.1.15.md), se ainda não foi feito).
+- [ ] Homologação na 1.1.17 aprovada pelo roteiro do [RELATORIO-1.1.17.md](RELATORIO-1.1.17.md), seção 5 (e o da 1.1.16, [RELATORIO-1.1.16.md](RELATORIO-1.1.16.md), seção 7, se ainda não foi feito).
 - [ ] Na produção, antes de atualizar: **Proprietário → Backups → Criar backup** e baixar uma cópia.
-- [ ] Conferir o SHA-256 do `ws-financas-1.1.16.zip` com o arquivo `.sha256` entregue.
-- [ ] **Proprietário → Atualizações**: enviar o ZIP e conferir a origem ("1.1.15 → 1.1.16"; se a produção ainda estiver na 1.1.14, aplique antes a 1.1.15, cuja migração só cria a tabela `whatsapp_contact_prefs`). A 1.1.16 não tem migração.
-- [ ] Depois de aplicar: login, Resumo, Lançamentos, Planejamento e WhatsApp respondendo; recarregar com Ctrl+F5 e conferir que abre no **tema claro** (1.1.16).
+- [ ] Conferir o SHA-256 do `ws-financas-1.1.17.zip` com o arquivo `.sha256` entregue.
+- [ ] **Proprietário → Atualizações**: enviar o ZIP e conferir a origem ("1.1.16 → 1.1.17"; o pacote aceita origem a partir da 1.1.1). As 1.1.16 e 1.1.17 não têm migração.
+- [ ] Depois de aplicar: login, Resumo, Lançamentos, Planejamento e WhatsApp respondendo; recarregar com Ctrl+F5 e conferir que abre no **tema claro** (1.1.16); em `/cadastro`, trocar Mensal ↔ Anual e conferir os preços do painel (1.1.17).
 - [ ] **Proprietário → Auditoria → Verificar**: "íntegra".
-- [ ] Em caso de problema: **Atualizações → Reverter** (a 1.1.16 não tem migração: a reversão só troca o código e volta ao visual da 1.1.15).
+- [ ] Em caso de problema: **Atualizações → Reverter** (a 1.1.17 não tem migração: a reversão só troca o código e volta à 1.1.16).
 
 ## B. Segurança e isolamento (testes automatizados reais)
 
@@ -75,6 +75,7 @@ Nada aqui altera planos, preços ou credenciais: são conferências.
 
 ## H. Comercial (sem alterações nesta versão)
 
-- [ ] Planos e preços conferidos na tela do proprietário (**não alterados** pelas 1.1.15 e 1.1.16).
+- [ ] Planos e preços conferidos na tela do proprietário (**não alterados** pelas 1.1.15, 1.1.16 e 1.1.17), incluindo os **preços anuais** com e sem IA, que agora aparecem no cadastro ao escolher "Anual".
+- [ ] Cobrança: valor e ciclo enviados ao Asaas conferidos contra a modalidade (`CadastroPrecoModalidade1117Test`) — 1.1.17.
 - [ ] Política de privacidade e termos publicados.
 - [ ] Canal de suporte definido.

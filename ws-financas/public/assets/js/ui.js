@@ -26,3 +26,18 @@ document.addEventListener("click", e => {
   document.addEventListener("keydown", e => { if (e.key === "Escape") { const t = document.getElementById("nav-open"); if (t && t.checked) t.checked = false; } });
   sync();
 })();
+// 1.1.17 — cadastro: ao trocar a cobrança (mensal/anual), cada plano mostra o preço daquela modalidade (valores do banco, em data-*).
+(function () {
+  const sync = cyc => {
+    const plan = document.getElementById(cyc.dataset.planCycle); if (!plan) return;
+    const yearly = cyc.value === "yearly";
+    Array.from(plan.options).forEach(o => { if (o.dataset.nome) o.textContent = o.dataset.nome + " — " + (yearly ? o.dataset.anual : o.dataset.mensal); });
+    const o = plan.options[plan.selectedIndex], v = document.querySelector("[data-plan-price-value]");
+    if (o && v) v.textContent = yearly ? o.dataset.anual : o.dataset.mensal;
+  };
+  document.addEventListener("change", e => {
+    const c = e.target.closest("[data-plan-cycle]"); if (c) sync(c);
+    if (e.target.closest("[data-plan-prices]")) document.querySelectorAll("[data-plan-cycle]").forEach(sync);
+  });
+  document.querySelectorAll("[data-plan-cycle]").forEach(sync);
+})();

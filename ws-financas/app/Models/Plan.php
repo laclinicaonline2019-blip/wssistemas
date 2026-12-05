@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\Ai\AiGateway;
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -63,12 +64,20 @@ class Plan extends Model
     /** Opção "com IA" do plano (1.1.9); null = o plano não vende IA separada (vale o recurso "IA incluída"). */
     public function aiOffer(): ?PlanAiPrice
     {
-        if (! \App\Services\Ai\AiGateway::tablesReady()) {
+        if (! AiGateway::tablesReady()) {
             return null;
         }
         $o = PlanAiPrice::query()->find($this->id);
 
         return $o && $o->offered ? $o : null;
+    }
+
+    /** Texto do preço para a modalidade escolhida (1.1.17): "R$ 69,90/mês", "R$ 699,00/ano" ou "grátis" — sempre do banco. */
+    public function priceLabel(string $cycle, bool $withAi = false): string
+    {
+        $cents = $this->priceFor($cycle, $withAi);
+
+        return $cents ? brl($cents).($cycle === 'yearly' ? '/ano' : '/mês') : 'grátis';
     }
 
     public function isFree(string $cycle = 'monthly', bool $withAi = false): bool

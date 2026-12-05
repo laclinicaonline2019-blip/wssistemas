@@ -16,12 +16,21 @@
     <div class="field"><label for="password">Senha</label><input id="password" name="password" type="password" required autocomplete="new-password"></div>
     <div class="field"><label for="password_confirmation">Repita a senha</label><input id="password_confirmation" name="password_confirmation" type="password" required autocomplete="new-password"></div>
     <p class="full small muted mt0">Senha com no mínimo 10 caracteres, letras maiúsculas e minúsculas, números e símbolos.</p>
-    <div class="field"><label for="plan">Plano</label><select id="plan" name="plan">@foreach ($plans as $p)
+    @php($cycleSel = old('cycle') === 'yearly' ? 'yearly' : 'monthly')
+    @php([$selCode, $selOpt] = array_pad(explode('|', (string) old('plan', $selected ?? 'profissional'), 2), 2, ''))
+    @php($selPlan = $plans->firstWhere('code', $selCode) ?? $plans->first())
+    {{-- 1.1.17: o preço de cada opção vem do banco (painel do proprietário) nas duas modalidades; ui.js troca o texto ao mudar a cobrança --}}
+    <div class="field"><label for="plan">Plano</label><select id="plan" name="plan" data-plan-prices>@foreach ($plans as $p)
       @php($ai = $p->aiOffer())
-      <option value="{{ $p->code }}" @selected(old('plan', $selected ?? 'profissional') === $p->code)>{{ $p->name }}{{ $ai ? ' — sem IA' : '' }} — {{ $p->price_monthly_cents ? brl($p->price_monthly_cents).'/mês' : 'grátis' }}</option>
-      @if ($ai)<option value="{{ $p->code }}|ia" @selected(old('plan') === $p->code.'|ia')>{{ $p->name }} — com inteligência artificial — {{ $ai->price_monthly_cents ? brl($ai->price_monthly_cents).'/mês' : 'grátis' }}</option>@endif
+      @php($base = $p->name.($ai ? ' — sem IA' : ''))
+      <option value="{{ $p->code }}" data-nome="{{ $base }}" data-mensal="{{ $p->priceLabel('monthly') }}" data-anual="{{ $p->priceLabel('yearly') }}" @selected(old('plan', $selected ?? 'profissional') === $p->code)>{{ $base }} — {{ $p->priceLabel($cycleSel) }}</option>
+      @if ($ai)
+      @php($nomeIa = $p->name.' — com inteligência artificial')
+      <option value="{{ $p->code }}|ia" data-nome="{{ $nomeIa }}" data-mensal="{{ $p->priceLabel('monthly', true) }}" data-anual="{{ $p->priceLabel('yearly', true) }}" @selected(old('plan') === $p->code.'|ia')>{{ $nomeIa }} — {{ $p->priceLabel($cycleSel, true) }}</option>
+      @endif
     @endforeach</select></div>
-    <div class="field"><label for="cycle">Cobrança</label><select id="cycle" name="cycle"><option value="monthly">Mensal</option><option value="yearly" @selected(old('cycle')==='yearly')>Anual (desconto)</option></select></div>
+    <div class="field"><label for="cycle">Cobrança</label><select id="cycle" name="cycle" data-plan-cycle="plan"><option value="monthly" @selected($cycleSel === 'monthly')>Mensal</option><option value="yearly" @selected($cycleSel === 'yearly')>Anual (desconto)</option></select></div>
+    <p class="full small muted mt0" id="plan-price" aria-live="polite">Valor da cobrança: <b data-plan-price-value>{{ $selPlan ? $selPlan->priceLabel($cycleSel, $selOpt === 'ia' && $selPlan->aiOffer() !== null) : '—' }}</b> <span data-plan-price-note>(após o teste grátis)</span></p>
     <label class="inline-check full"><input type="hidden" name="two_factor" value="0"><input type="checkbox" name="two_factor" value="1" @checked(old('two_factor'))> Quero ativar a <b>verificação em duas etapas</b> (recomendado): além da senha, um código do aplicativo autenticador no celular. Pode ser ativada ou desativada depois, em Segurança.</label>
     <fieldset class="full rules"><legend class="small"><b>Relatórios automáticos</b> (pode mudar depois)</legend>
       <span class="small muted">Um resumo de cada CPF/CNPJ com receitas, despesas, saldo, principais categorias e sugestões de economia.</span>

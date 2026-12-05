@@ -38,11 +38,17 @@ Os testes cobrem: instalador web (código, CSRF, APP_KEY, bloqueio, fluxo comple
 
 ## Pacote de instalação e atualização
 ```bash
-deploy/build-zip.sh 1.1.16 1.1.1   # → dist/ws-financas-1.1.16.zip (versão, versão mínima de origem)
+deploy/build-zip.sh 1.1.17 1.1.1   # → dist/ws-financas-1.1.17.zip (versão, versão mínima de origem)
 WSF_UPDATE_SIGNING_KEY=... deploy/build-zip.sh 1.1.0   # assinado (chaves: php deploy/assinar-pacote.php gerar-chaves)
 ```
 O mesmo ZIP serve para instalar (extrair no cPanel) e para atualizar pelo painel: arquivos na raiz, `vendor/` incluído,
 manifesto `wsf-update.json` e `CHECKSUMS.sha256`; nunca contém `.env`, dados de `storage`, testes ou caches.
+
+## 1.1.17 (preço por modalidade no cadastro)
+- Página de cadastro: ao trocar a cobrança entre **mensal** e **anual**, o campo Plano mostra na hora o preço daquela modalidade, inclusive nos planos com e sem IA, sempre com os valores do painel do proprietário. Nenhum preço fica fixo no código.
+- Trava antes do Asaas: o valor e o ciclo (`MONTHLY`/`YEARLY`) enviados têm de ser o preço do painel para a modalidade e a opção escolhidas; se não forem, nada é enviado e o fato vai para a auditoria.
+- Sem migração. Planos, preços, chaves e integrações intocados.
+- Relatório, testes e roteiro: [docs/RELATORIO-1.1.17.md](docs/RELATORIO-1.1.17.md).
 
 ## 1.1.16 (nova identidade visual)
 - **Tema claro como padrão** para todos (não segue mais o modo escuro do aparelho). Tema escuro só por escolha, no botão de tema, com contrastes corrigidos.

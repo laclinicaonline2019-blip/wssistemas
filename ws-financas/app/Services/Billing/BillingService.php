@@ -11,7 +11,9 @@ use App\Models\Invoice;
 use App\Models\Membership;
 use App\Models\Plan;
 use App\Models\Subscription;
+use App\Models\SubscriptionAi;
 use App\Models\SubscriptionEvent;
+use App\Services\Ai\AiGateway;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -52,8 +54,8 @@ class BillingService
     /** Opção "com IA" da assinatura (1.1.9). */
     public function setAi(Subscription $sub, bool $withAi): void
     {
-        if (\App\Services\Ai\AiGateway::tablesReady()) {
-            \App\Models\SubscriptionAi::query()->updateOrCreate(['subscription_id' => $sub->id], ['account_id' => $sub->account_id, 'with_ai' => $withAi]);
+        if (AiGateway::tablesReady()) {
+            SubscriptionAi::query()->updateOrCreate(['subscription_id' => $sub->id], ['account_id' => $sub->account_id, 'with_ai' => $withAi]);
         }
     }
 
@@ -92,6 +94,7 @@ class BillingService
 
                 return $sub;
             }
+            $this->assertChargeMatches($sub, $plan, $cycle, $withAi);
             $first = CarbonImmutable::today()->max($sub->trial_ends_at ? CarbonImmutable::parse($sub->trial_ends_at)->startOfDay() : CarbonImmutable::today());
             $gw = $this->gateway();
             if ($sub->gateway_subscription_id && $sub->gateway === $gw->name()) {
@@ -127,12 +130,26 @@ class BillingService
         if ($sub->price_cents === 0) {
             $this->makeFree($account, $sub);
         } elseif ($sub->gateway_subscription_id) {
+            $this->assertChargeMatches($sub, $plan, $cycle, $withAi);
             $this->gateway()->updateSubscription($sub, $sub->price_cents, $cycle);
         }
         $sub->save();
         $this->event($account, 'plano_alterado', $sub->status, $sub->status, ['de' => $from, 'para' => $plan->code, 'ciclo' => $cycle]);
 
         return $sub;
+    }
+
+    /**
+     * 1.1.17 — trava antes de enviar ao Asaas: o valor e a modalidade da assinatura têm de ser exatamente
+     * o preço cadastrado no painel do proprietário para a modalidade (mensal/anual) e a opção (com/sem IA) escolhidas.
+     */
+    public function assertChargeMatches(Subscription $sub, Plan $plan, string $cycle, bool $withAi): void
+    {
+        $expected = $plan->priceFor($cycle, $withAi);
+        if (! in_array($cycle, ['monthly', 'yearly'], true) || $sub->cycle !== $cycle || (int) $sub->price_cents !== $expected || (string) $sub->plan_id !== (string) $plan->id) {
+            $this->audit->log('assinatura.valor_divergente', $sub, ['plano' => $plan->code, 'ciclo' => $cycle, 'com_ia' => $withAi, 'valor' => (int) $sub->price_cents, 'esperado' => $expected], $sub->account_id);
+            throw new BusinessRule('O valor da assinatura não corresponde à modalidade escolhida. Nada foi enviado ao Asaas — tente novamente.');
+        }
     }
 
     /** Pagamento vindo do webhook/sincronização (já confirmado na API). */
@@ -345,7 +362,7 @@ class BillingService
             if ($after > $max) {
                 $suggest = $this->suggestPlan($after, Membership::query()->withoutGlobalScopes()->where('account_id', $account->id)->where('status', 'active')->count());
                 $what = $plan->isPersonal() ? 'O plano '.$plan->name.' cobre somente o CPF do titular.' : 'Limite do plano '.$plan->name.' atingido ('.$max.' empresa(s) além do CPF do titular).';
-                $next = $suggest ? ' Para cadastrar mais, autorize a mudança para o plano '.$suggest->name.' ('.\App\Core\Support\Money::brl($suggest->price_monthly_cents).'/mês) em Assinatura.'
+                $next = $suggest ? ' Para cadastrar mais, autorize a mudança para o plano '.$suggest->name.' ('.Money::brl($suggest->price_monthly_cents).'/mês) em Assinatura.'
                     : ' Para mais empresas, solicite um plano personalizado em Assinatura.';
 
                 throw new BusinessRule($what.$next.' Nenhuma cobrança muda sem a sua autorização.', 'limite');

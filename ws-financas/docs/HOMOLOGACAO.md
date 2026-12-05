@@ -83,6 +83,12 @@ Testes automatizados: `php artisan test` (SQLite) e em MariaDB/MySQL — ver REA
 5. Centros de custo: "criar centro de custo Obra 15"; "250 combustível centro de custo Obra 15"; centro que não existe → pergunta "Despesas gerais".
 6. Acompanhe consumo, erros e custo em *Inteligência Artificial*.
 
+## Atualização 1.1.17 (preço por modalidade no cadastro) — homologação
+
+1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.17.zip` ("Pacote válido: 1.1.16 → 1.1.17"). Não há migração; nenhuma chave, configuração, plano, preço ou lançamento é alterado.
+2. Em `/cadastro` (janela anônima), troque **Mensal ↔ Anual** e confira que cada plano, com e sem IA, mostra o preço daquela modalidade cadastrado em **Proprietário → Planos e preços**, sem recarregar, e que a linha "Valor da cobrança" acompanha.
+3. Opcional (Asaas sandbox): uma conta de teste com plano anual deve gerar no Asaas assinatura **Anual** com o valor anual do painel. Roteiro completo: seção 5 de [RELATORIO-1.1.17.md](RELATORIO-1.1.17.md).
+
 ## Atualização 1.1.16 (nova identidade visual) — homologação
 
 1. Faça um backup (**Proprietário → Backups**) e atualize pelo painel com `ws-financas-1.1.16.zip` ("Pacote válido: 1.1.15 → 1.1.16"). Não há migração; nenhuma chave, configuração, plano, preço ou lançamento é alterado.
