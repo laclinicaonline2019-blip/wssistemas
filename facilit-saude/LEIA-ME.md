@@ -52,10 +52,35 @@ Sobre o dinheiro "cair na hora": o split é feito no momento em que o pagamento 
 
 ## 4. Comissão da plataforma
 
-- Padrão: **15%** (Admin → Comissões).
+- Padrão: **15%** (Admin → Taxas de comissão).
 - Pode ser diferente **por serviço** (Admin → Serviços) ou **negociada por clínica** (Admin → Clínicas → clínica).
 - Toda mudança tem **data de vigência** e as clínicas afetadas **recebem aviso no painel na hora**. Pedidos já feitos mantêm a comissão do dia da compra.
 - Quando a clínica cadastra um serviço que não existe, ele é criado já com a comissão padrão; o admin vê em *Serviços* e pode ajustar.
+
+## Orçamentos, comissão a receber e sorteio
+
+**Clientes pelo WhatsApp.** Os clientes entram por três caminhos: mensagem no WhatsApp da Facilit, página `/pedir-orcamento` ou cadastro feito por você em *Admin → Clientes WhatsApp*. Você escolhe as clínicas e cada uma responde pelo painel, pelo link que recebe ou pelo WhatsApp (`OR123456 R$ 250,00`). O cliente compara os preços e escolhe pagar pelo site ou na clínica. *Admin → Clientes nas clínicas* mostra quem foi para onde.
+
+**Sem a conexão oficial da Meta**, tudo funciona com botões que abrem o WhatsApp com a mensagem pronta. **Com a conexão** (*Clientes WhatsApp → Conexão*), as mensagens chegam e saem sozinhas. A Meta pede número exclusivo e modelos de mensagem aprovados, e pode cobrar por mensagem.
+
+**Pago pelo site:** a comissão já sai no split. **Pago na clínica:** a clínica registra o valor e a comissão entra em *Receber das clínicas*. O fechamento é semanal, quinzenal ou mensal, conforme a clínica (*Clínicas → clínica*), e sai sozinho. Ali você dá baixa total ou parcial. Venceu sem baixa, a clínica fica inadimplente e não recebe clientes novos. Passado o prazo de *Suspender após*, sai da vitrine. Quando quita, volta sozinha.
+
+**Sorteio mensal.** O cliente informa quanto pagou (`paguei 250,00 na clínica`, ou na página do orçamento). O sistema compara com o valor que a clínica registrou:
+- valores iguais: saem os cupons numerados, 1 a cada R$ 100 (você muda em *Sorteio mensal*);
+- valores diferentes: nenhum cupom sai e o caso aparece para você decidir. Isso também mostra clínica que registra valor menor para pagar menos comissão.
+
+Pagamento pelo site gera cupom sozinho quando o atendimento é confirmado. Terminado o mês, digite o número do 1º prêmio da Loteria Federal. O sistema divide esse número pela quantidade de cupons válidos, e o resto da conta é a posição do cupom ganhador na lista, começando em zero. *Baixar cupons* dá a lista para qualquer pessoa conferir.
+
+> Sorteio ligado a compra ou pagamento precisa de **autorização prévia do Ministério da Fazenda** (Secretaria de Prêmios e Apostas, Lei 5.768/71). Confirme as regras com um advogado antes de divulgar. A regra de apuração autorizada pode ser diferente da que está aqui.
+
+**Asaas:** ligue *Integrações → Segurança → Habilitar Split* na conta da Facilit. O botão que cria a conta da clínica só funciona se a conta da Facilit for de **CNPJ**. Com conta de CPF, a clínica abre a conta dela e informa o Wallet ID. Boleto não tem estorno automático: o pedido aparece em vermelho na *Visão geral* até você devolver o valor.
+
+## Atualizar uma instalação que já existe
+
+1. Faça backup do banco e das pastas.
+2. Guarde `facilit-app/app/config.php` e `public_html/uploads`: **não** substitua esses dois.
+3. Troque os demais arquivos pelos do pacote novo.
+4. Abra o site. As tabelas novas são criadas sozinhas e nada é apagado.
 
 ## 5. Segurança incluída
 

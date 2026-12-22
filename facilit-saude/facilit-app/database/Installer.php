@@ -10,16 +10,8 @@ final class Installer
             ? DB::value("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='users'")
             : DB::value("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'users'");
         if ($existe) throw new RuntimeException('Este banco de dados já tem as tabelas do Facilit Saúde. Use um banco vazio (ou apague as tabelas antes).');
-        $sql = file_get_contents(__DIR__ . '/schema.sql');
-        $sql = preg_replace('/^--.*$/m', '', $sql);
-        if (DB::driver() === 'sqlite') {
-            $sql = str_replace('INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY', 'INTEGER PRIMARY KEY AUTOINCREMENT', $sql);
-            $sql = str_replace(' UNSIGNED', '', $sql);
-            $sql = str_replace(' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4', '', $sql);
-        }
-        foreach (array_filter(array_map('trim', explode(';', $sql))) as $stmt) {
-            DB::pdo()->exec($stmt);
-        }
+        foreach (Upgrade::statements((string)file_get_contents(__DIR__ . '/schema.sql')) as $stmt) DB::pdo()->exec($stmt);
+        Upgrade::run();
     }
 
     public static function seedBase(string $adminNome, string $adminEmail, string $adminSenha): void

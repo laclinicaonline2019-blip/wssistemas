@@ -75,6 +75,7 @@ function parse_money($v): float
     if ($v === '') return 0.0;
     $v = str_replace(['R$', ' '], '', $v);
     if (str_contains($v, ',')) $v = str_replace(['.', ','], ['', '.'], $v);
+    elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $v)) $v = str_replace('.', '', $v); // "1.200" é mil e duzentos
     return round((float)$v, 2);
 }
 
@@ -204,7 +205,11 @@ function set_setting(string $key, ?string $value): void
     if (DB::value('SELECT COUNT(*) FROM settings WHERE chave = ?', [$key])) {
         DB::run('UPDATE settings SET valor = ? WHERE chave = ?', [$value, $key]);
     } else {
-        DB::insert('settings', ['chave' => $key, 'valor' => $value]);
+        try {
+            DB::insert('settings', ['chave' => $key, 'valor' => $value]);
+        } catch (PDOException) { // outro acesso criou a mesma chave neste instante
+            DB::run('UPDATE settings SET valor = ? WHERE chave = ?', [$value, $key]);
+        }
     }
 }
 
@@ -338,6 +343,20 @@ function wa_link(?string $phone, string $text = ''): string
     if ($d === '') return '';
     if (strlen($d) <= 11) $d = '55' . $d;
     return 'https://wa.me/' . $d . ($text !== '' ? '?text=' . rawurlencode($text) : '');
+}
+
+/** Baixa uma planilha CSV (abre direto no Excel). Textos que virariam fórmula são neutralizados. */
+function csv_out(string $arquivo, array $cabecalho, iterable $linhas): never
+{
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="' . $arquivo . '.csv"');
+    $out = fopen('php://output', 'w');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, $cabecalho, ';');
+    foreach ($linhas as $l) {
+        fputcsv($out, array_map(fn($v) => is_float($v) ? number_format($v, 2, ',', '') : (is_string($v) && preg_match('/^[=+\-@\t\r]/', $v) ? "'" . $v : $v), $l), ';');
+    }
+    exit;
 }
 
 function valid_cpf(string $cpf): bool

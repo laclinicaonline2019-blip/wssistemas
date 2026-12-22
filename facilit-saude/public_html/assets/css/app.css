@@ -414,3 +414,27 @@ table.tabela{width:100%;border-collapse:collapse;font-size:.93rem}
 .filtros[open] summary::after{content:"−"}
 .filtros[open] summary{margin-bottom:12px}
 @media(max-width:960px){.painel{background:var(--nevoa)}}
+
+/* Orçamentos, cobranças e impressão */
+.linha-form{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.linha-form > div{flex:1;min-width:130px}
+.periodo{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+.periodo .faixa-data{font-weight:700;padding:0 6px}
+.saldo-grande{font-family:var(--f-titulo);font-size:2rem;font-weight:800;line-height:1.1}
+.so-impressao{display:none}
+@media print{
+  .lateral,.menu-mobile,.nao-imprimir,.topo,.rodape,.flash{display:none!important}
+  .so-impressao{display:block}
+  body,.painel,.principal{background:#fff!important;display:block!important;padding:0!important;margin:0!important}
+  .tabela-wrap,.caixa,.kpi{border-color:#bbb!important;box-shadow:none!important;overflow:visible!important}
+  .tabela a{color:inherit}
+}
+
+/* Celular: nada passa da largura da tela */
+.grid-2 > *, .grid-3 > * { min-width: 0; }
+@media (max-width: 480px) {
+  .topo-acoes { gap: 4px; }
+  .topo-acoes .btn { padding-left: 10px; padding-right: 10px; }
+  .topo-acoes a[href$="/para-clinicas"] { display: none; } /* continua no rodapé */
+}
+.msg { overflow-wrap: anywhere; }

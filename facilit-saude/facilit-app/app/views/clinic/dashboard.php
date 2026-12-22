@@ -12,6 +12,7 @@
   <div class="flash flash-erro">Sua clínica está suspensa e não aparece na vitrine.<?= $c['motivo_status'] ? ' Motivo: ' . e($c['motivo_status']) : '' ?></div>
 <?php endif; ?>
 
+<?php if ((int)$c['inadimplente']): ?><div class="flash flash-erro"><span>Sua clínica está inadimplente e não recebe novos clientes. <a href="<?= url('painel/fechamentos') ?>">Ver comissões a pagar</a></span></div><?php endif; ?>
 <?php $falta = array_filter($checklist, fn($i) => !$i[1]); if ($falta): ?>
 <div class="caixa" style="margin-bottom:18px">
   <h3>Para começar a vender</h3>

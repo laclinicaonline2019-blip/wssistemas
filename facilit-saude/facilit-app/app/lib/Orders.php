@@ -145,6 +145,11 @@ final class Orders
         return DB::tx(function () use ($orderId, $metodo, $gwStatus) {
             $o = self::find($orderId);
             if (!$o) return 'Pedido inexistente';
+            if ($o['status'] === 'cancelado' && !$o['paid_at']) {
+                // Pagou no mesmo instante em que cancelou: registra para o administrador devolver o dinheiro
+                DB::update('orders', ['paid_at' => now(), 'updated_at' => now(), 'gateway_status' => $gwStatus], 'id = :id', ['id' => $orderId]);
+                return 'Pago depois de cancelado: estornar';
+            }
             if (!in_array($o['status'], ['aguardando_pagamento', 'expirado'], true)) return 'Já processado (' . $o['status'] . ')';
             if ($o['status'] === 'expirado') self::reserveAgain($orderId); // pagou depois de expirar: tenta reservar de novo
             DB::update('orders', [
@@ -154,6 +159,7 @@ final class Orders
             foreach (self::items($orderId) as $it) {
                 DB::run('UPDATE offers SET vendidos = vendidos + ? WHERE id = ?', [$it['quantidade'], $it['offer_id']]);
             }
+            Referrals::onOrderPaid($o);
             if ($o['coupon_id']) DB::run('UPDATE coupons SET usos = usos + 1 WHERE id = ?', [$o['coupon_id']]);
             notify(null, (int)$o['clinic_id'], 'Novo pedido pago ' . $o['codigo'] . ' — ' . money($o['total']), 'painel/pedido/' . $o['id'], 'pedido');
             $cl = DB::one('SELECT c.email, u.email AS gestor FROM clinics c JOIN users u ON u.id = c.user_id WHERE c.id = ?', [$o['clinic_id']]);
@@ -170,7 +176,10 @@ final class Orders
         if (!$o || $o['status'] === 'estornado') return 'Ignorado';
         DB::update('orders', ['status' => 'estornado', 'canceled_at' => now(), 'updated_at' => now(),
             'motivo_cancelamento' => $o['motivo_cancelamento'] ?: ('Estorno: ' . $why)], 'id = :id', ['id' => $orderId]);
-        self::releaseStock($orderId);
+        if (!in_array($o['status'], ['cancelado', 'expirado'], true)) { // nesses casos a vaga já tinha voltado
+            self::releaseStock($orderId);
+            Referrals::onOrderCanceled($orderId);
+        }
         notify((int)$o['user_id'], null, 'O pedido ' . $o['codigo'] . ' foi estornado.', 'pedido/' . $o['codigo'], 'pedido');
         notify(null, (int)$o['clinic_id'], 'Pedido ' . $o['codigo'] . ' estornado.', 'painel/pedido/' . $o['id'], 'pedido');
         return 'Estornado';
@@ -183,6 +192,8 @@ final class Orders
         DB::update('orders', ['status' => 'expirado', 'updated_at' => now(), 'motivo_cancelamento' => 'Pagamento não realizado'],
             'id = :id', ['id' => $orderId]);
         self::releaseStock($orderId);
+        Referrals::onOrderCanceled($orderId);
+        self::voidCharge($o);
         return 'Expirado';
     }
 
@@ -191,9 +202,32 @@ final class Orders
     {
         $h = max(1, (int)setting('pedido_expira_horas', 48));
         $limite = date('Y-m-d H:i:s', strtotime("-$h hours"));
-        foreach (DB::all("SELECT id FROM orders WHERE status = 'aguardando_pagamento' AND created_at < ?", [$limite]) as $r) {
+        foreach (DB::all("SELECT id FROM orders WHERE status = 'aguardando_pagamento' AND created_at < ? ORDER BY id LIMIT 5", [$limite]) as $r) {
             self::expire((int)$r['id']);
         }
+        // Cobranças que o gateway não deixou cancelar na hora: tenta de novo a cada 2 minutos, por alguns dias
+        foreach (DB::all("SELECT * FROM orders WHERE status IN ('cancelado','expirado') AND gateway_status = 'cancelar' AND paid_at IS NULL AND updated_at < ? AND created_at > ? LIMIT 2",
+            [date('Y-m-d H:i:s', time() - 120), date('Y-m-d H:i:s', time() - 5 * 86400)]) as $o) {
+            if (DB::run('UPDATE orders SET updated_at = ? WHERE id = ? AND updated_at = ?', [now(), $o['id'], $o['updated_at']])->rowCount()) self::voidCharge($o);
+        }
+    }
+
+    /** Sem isto o cliente ainda conseguiria pagar uma cobrança de pedido cancelado. */
+    private static function voidCharge(array $o): void
+    {
+        try {
+            PaymentGateway::for($o['gateway'])->void($o);
+            DB::run("UPDATE orders SET gateway_status = 'cancelada' WHERE id = ? AND paid_at IS NULL", [$o['id']]);
+        } catch (Throwable $e) {
+            DB::run("UPDATE orders SET gateway_status = 'cancelar' WHERE id = ? AND paid_at IS NULL", [$o['id']]);
+            log_app('Cobrança não cancelada no gateway', ['pedido' => $o['codigo'], 'erro' => $e->getMessage()]);
+        }
+    }
+
+    /** Pedidos cancelados que foram pagos e ainda não tiveram o dinheiro devolvido. */
+    public static function pendingRefunds(): array
+    {
+        return DB::all("SELECT o.id, o.codigo, o.total, u.nome AS paciente FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status = 'cancelado' AND o.paid_at IS NOT NULL ORDER BY o.id");
     }
 
     private static function releaseStock(int $orderId): void
@@ -224,6 +258,7 @@ final class Orders
     {
         if (!in_array($o['status'], ['pago', 'confirmado', 'agendado'], true)) throw new RuntimeException('Este pedido não pode ser agendado.');
         $t = strtotime($quando);
+        if ($t && $t < time()) throw new RuntimeException('Escolha uma data e um horário que ainda não passaram.');
         if (!$t) throw new RuntimeException('Data/hora inválida.');
         DB::update('orders', ['status' => 'agendado', 'agendado_para' => date('Y-m-d H:i:s', $t),
             'confirmed_at' => $o['confirmed_at'] ?: now(), 'updated_at' => now()], 'id = :id', ['id' => $o['id']]);
@@ -239,6 +274,7 @@ final class Orders
         if (!in_array($o['status'], ['pago', 'confirmado', 'agendado'], true)) throw new RuntimeException('Este pedido não pode ser finalizado.');
         if (!hash_equals(strtoupper($o['voucher']), strtoupper(trim($voucher)))) throw new RuntimeException('Código do voucher não confere.');
         DB::update('orders', ['status' => 'realizado', 'done_at' => now(), 'updated_at' => now()], 'id = :id', ['id' => $o['id']]);
+        Referrals::onOrderDone((int)$o['id']);
         notify((int)$o['user_id'], null, 'Atendimento realizado! Conte como foi e avalie a clínica.', 'pedido/' . $o['codigo'], 'avaliacao');
     }
 
@@ -247,6 +283,11 @@ final class Orders
     {
         if (in_array($o['status'], ['realizado', 'cancelado', 'estornado', 'expirado'], true)) {
             throw new RuntimeException('Este pedido não pode mais ser cancelado.');
+        }
+        // Reserva o cancelamento antes de falar com o gateway: dois cliques não estornam nem devolvem a vaga duas vezes
+        if (!DB::run("UPDATE orders SET status = 'cancelado', canceled_at = ?, updated_at = ?, motivo_cancelamento = ? WHERE id = ? AND status = ?",
+            [now(), now(), "[$por] " . mb_substr($motivo, 0, 200), $o['id'], $o['status']])->rowCount()) {
+            throw new RuntimeException('Este pedido acabou de mudar de situação. Atualize a página.');
         }
         $estornado = false;
         if ($o['status'] !== 'aguardando_pagamento') {
@@ -258,12 +299,16 @@ final class Orders
             }
         }
         $novo = $estornado ? 'estornado' : 'cancelado';
-        DB::update('orders', ['status' => $novo, 'canceled_at' => now(), 'updated_at' => now(),
-            'motivo_cancelamento' => "[$por] " . mb_substr($motivo, 0, 200)], 'id = :id', ['id' => $o['id']]);
+        if ($estornado) DB::update('orders', ['status' => 'estornado', 'updated_at' => now()], 'id = :id', ['id' => $o['id']]);
         self::releaseStock((int)$o['id']);
-        notify((int)$o['user_id'], null, 'Pedido ' . $o['codigo'] . ' cancelado' . ($estornado ? ' e estornado' : '') . '.', 'pedido/' . $o['codigo'], 'pedido');
+        Referrals::onOrderCanceled((int)$o['id']);
+        if ($o['status'] === 'aguardando_pagamento') self::voidCharge($o);
+        $pendente = $o['status'] !== 'aguardando_pagamento' && !$estornado;
+        notify((int)$o['user_id'], null, 'Pedido ' . $o['codigo'] . ' cancelado' . ($estornado ? ' e estornado' : ($pendente ? '. A Facilit Saúde vai devolver o valor pago' : '')) . '.', 'pedido/' . $o['codigo'], 'pedido');
         notify(null, (int)$o['clinic_id'], 'Pedido ' . $o['codigo'] . ' cancelado (' . $por . ').', 'painel/pedido/' . $o['id'], 'pedido');
-        if ($o['status'] !== 'aguardando_pagamento' && !$estornado) {
+        if ($pendente) {
+            if (setting('contato_email')) Mailer::send((string)setting('contato_email'), 'Estorno manual: pedido ' . $o['codigo'],
+                'O pedido ' . $o['codigo'] . ' (' . money($o['total']) . ") foi cancelado, mas o gateway não fez o estorno automático.\nDevolva o valor pelo painel do gateway.\n\n" . url('admin/pedidos/' . $o['id']));
             log_app('Cancelamento pago sem estorno automático — estornar manualmente no gateway', ['pedido' => $o['codigo']]);
         }
         return $novo;

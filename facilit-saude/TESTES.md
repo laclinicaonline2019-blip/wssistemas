@@ -140,3 +140,192 @@ Além destes, foram conferidos: formato das cobranças com split enviadas a Asaa
 | 130 | token inventado é recusado | OK |
 
 Não testado aqui (depende das suas contas): cobranças reais nos ambientes de teste (sandbox) de cada gateway. Faça um pedido de teste em cada um antes de ligar o modo produção.
+
+
+---
+
+# Testes da versão com orçamentos, comissão a receber e sorteio (22/12/2026)
+
+Feitos com o sistema rodando em PHP e MariaDB. O WhatsApp usou um servidor que imita o da Meta. O Asaas usou o **sandbox real**: cobrança, Pix, cartão de teste, cancelamento e estorno.
+
+**Ainda não testado:** o repasse do split dentro do Asaas (a conta de teste está com o split desligado; foram conferidos só o valor e a carteira que o sistema envia), o WhatsApp oficial da Meta e a hospedagem da HostGator. O servidor de testes não usa `.htaccess`.
+
+## WhatsApp, orçamentos, comissão a receber, sorteio e segurança: 116/116
+
+- [x] login admin, clínicas e paciente
+- [x] abre /admin
+- [x] abre /admin/clinicas
+- [x] abre /admin/clinicas/1
+- [x] abre /admin/whatsapp
+- [x] abre /admin/whatsapp/configurar
+- [x] abre /admin/encaminhamentos
+- [x] abre /admin/recebimentos
+- [x] abre /admin/recebimentos/relatorio
+- [x] abre /admin/premiacao
+- [x] abre /painel
+- [x] abre /painel/orcamentos
+- [x] abre /painel/fechamentos
+- [x] abre /pedir-orcamento
+- [x] abre /clinica/clinica-vida-plena
+- [x] abre /oferta/1
+- [x] abre /termos
+- [x] WhatsApp conectado
+- [x] chaves do WhatsApp criptografadas e fora da tela
+- [x] webhook: Meta confere o token
+- [x] webhook: token errado recusado
+- [x] webhook: assinatura falsa recusada
+- [x] webhook: sem assinatura recusado
+- [x] mensagem recebida cria o cliente
+- [x] mensagem repetida não duplica
+- [x] mesmo cliente com e sem o nono dígito
+- [x] boas-vindas enviadas uma vez
+- [x] conversa aparece para o admin
+- [x] XSS por nome no WhatsApp neutralizado
+- [x] XSS na mensagem neutralizado
+- [x] admin cria pedido de orçamento
+- [x] envia para 2 clínicas
+- [x] clínica recebe pelo WhatsApp com código e link
+- [x] clínica recebe no painel
+- [x] clínica não abre orçamento de outra (IDOR)
+- [x] clínica não altera orçamento de outra
+- [x] link da clínica não mostra telefone do cliente
+- [x] resposta duvidosa não vira valor
+- [x] clínica não responde orçamento alheio pelo WhatsApp
+- [x] clínica responde valor pelo WhatsApp
+- [x] cliente avisado do orçamento com link
+- [x] clínica corrige pelo painel
+- [x] valores inválidos recusados
+- [x] outra clínica responde pelo link
+- [x] cliente compara os 2 preços
+- [x] página do cliente com código errado: 404
+- [x] cliente escolhe pagar na clínica
+- [x] a outra clínica é encerrada
+- [x] não dá para aceitar duas
+- [x] cliente manda quanto pagou
+- [x] sem cupom antes da clínica confirmar
+- [x] valor diferente vira divergência, sem cupom
+- [x] admin vê a divergência
+- [x] admin acerta: valor e comissão corrigidos
+- [x] R$ 250 geram 2 cupons (1 a cada R$ 100)
+- [x] cupons enviados pelo WhatsApp
+- [x] cupons na página do cliente
+- [x] cliente não aumenta o valor depois
+- [x] atendimento não é registrado duas vezes
+- [x] pedido pelo site vai direto para a clínica
+- [x] indicação registrada
+- [x] robô barrado no formulário
+- [x] sem autorização (LGPD) não envia
+- [x] clínica pode registrar atendimento sem orçamento prévio
+- [x] cupom do indicado + 1 cupom para quem indicou
+- [x] relatório semanal: comissão a receber bate com os atendimentos
+- [x] relatório semanal da clínica bate com o do admin
+- [x] relatório quinzenal: comissão a receber bate com os atendimentos
+- [x] relatório quinzenal da clínica bate com o do admin
+- [x] relatório mensal: comissão a receber bate com os atendimentos
+- [x] relatório mensal da clínica bate com o do admin
+- [x] período em andamento não fecha sozinho
+- [x] semana encerrada gera fechamento sozinho
+- [x] rotina repetida não cobra de novo
+- [x] clínica vê a cobrança
+- [x] outra clínica não vê
+- [x] clínica não dá baixa em si mesma
+- [x] mudar a taxa não altera comissão já fechada
+- [x] baixa parcial
+- [x] baixas inválidas recusadas
+- [x] venceu: clínica fica inadimplente
+- [x] clínica vê o aviso de inadimplência
+- [x] inadimplente não recebe cliente novo
+- [x] não libera com comissão vencida
+- [x] ainda não suspende antes do prazo
+- [x] suspende sozinha após o prazo
+- [x] 6 cliques juntos: só uma baixa vale
+- [x] quitou: clínica reativada e em dia
+- [x] baixa desfeita reabre a dívida
+- [x] novo prazo retira a inadimplência
+- [x] inadimplência manual permanece
+- [x] admin retira a inadimplência manual
+- [x] comissão fechada não pode ser cancelada
+- [x] cancela encaminhamento em aberto
+- [x] mês em andamento não sorteia
+- [x] número da loteria inválido recusado
+- [x] ganhador é o cupom indicado pela Loteria Federal
+- [x] 2 ganhadores são pessoas diferentes
+- [x] sorteio não pode ser refeito
+- [x] bloqueado para clínica, paciente e visitante: /admin/whatsapp
+- [x] bloqueado para clínica, paciente e visitante: /admin/encaminhamentos
+- [x] bloqueado para clínica, paciente e visitante: /admin/recebimentos
+- [x] bloqueado para clínica, paciente e visitante: /admin/recebimentos/relatorio?exportar=csv
+- [x] bloqueado para clínica, paciente e visitante: /admin/premiacao?exportar=csv
+- [x] bloqueado para clínica, paciente e visitante: /admin/whatsapp?exportar=csv
+- [x] sem token CSRF é recusado
+- [x] POST vindo de outro site é recusado
+- [x] entrada maliciosa não quebra: /admin/whatsapp?q=' OR 1=1 --
+- [x] entrada maliciosa não quebra: /admin/encaminhamentos?status=x' UNION SELECT
+- [x] entrada maliciosa não quebra: /admin/recebimentos?status='&clinica='
+- [x] entrada maliciosa não quebra: /admin/encaminhamentos?tipo[]=1&data[]=2&stat
+- [x] entrada maliciosa não quebra: /admin/premiacao?mes=2026-99
+- [x] entrada maliciosa não quebra: /admin/recebimentos/relatorio?data=abc&tipo=x
+- [x] fórmula maliciosa neutralizada na planilha
+- [x] 5 senhas erradas bloqueiam a conta
+- [x] tentativas em massa no link são limitadas
+
+## Asaas (sandbox), marcação, cancelamento, estorno e split: 39/39
+
+- [x] chave do Asaas gravada criptografada
+- [x] compra gera cobrança no Asaas
+- [x] valor da cobrança igual ao do pedido
+- [x] split enviado: valor e carteira da clínica corretos
+- [x] split fecha: clínica + comissão = total
+- [x] Pix copia e cola na tela de pagamento
+- [x] vaga reservada
+- [x] aviso falso do Asaas é recusado
+- [x] pagamento com cartão de teste aprovado no sandbox
+- [x] aviso do Asaas aprova o pedido (e repetido não duplica)
+- [x] clínica vê o pedido pago
+- [x] clínica aceita
+- [x] marcação do horário
+- [x] remarcação
+- [x] não marca em data passada
+- [x] paciente não cancela sozinho depois de agendado
+- [x] outra clínica não mexe no pedido
+- [x] voucher errado recusado
+- [x] atendimento confirmado pelo voucher
+- [x] pagar pelo site exige login
+- [x] orçamento vira cobrança no Asaas com split de R$ 272 enviado
+- [x] clicar de novo não gera segunda cobrança
+- [x] clínica não lança como pago no balcão o que está no site
+- [x] atendido: comissão do split (R$ 48) sem cobrança extra
+- [x] pago pelo site: 3 cupons automáticos
+- [x] relatório semanal: comissão do split confere
+- [x] relatório quinzenal: comissão do split confere
+- [x] relatório mensal: comissão do split confere
+- [x] cancela pedido não pago e devolve a vaga
+- [x] cobrança também é cancelada no Asaas
+- [x] pedido expirado: vaga volta e cobrança é cancelada
+- [x] Asaas fora do ar no cancelamento: sistema tenta de novo sozinho
+- [x] cancelar pedido pago estorna no Asaas
+- [x] aviso de estorno não devolve a vaga duas vezes
+- [x] estornado sai do relatório de comissão
+- [x] estorno manual avisado depois: vira estornado sem dobrar a vaga
+- [x] estorno que falha aparece para o admin
+- [x] admin registra a devolução manual
+- [x] 5 cancelamentos juntos devolvem a vaga uma vez só
+
+## Atualização, concorrência e segurança: 16/16
+
+- [x] atualização da versão antiga com 8 acessos juntos
+- [x] dados antigos preservados
+- [x] sessão antiga continua e telas novas abrem
+- [x] 4 pessoas disputam a última vaga: só 1 consegue
+- [x] paciente não vê pedido de outro
+- [x] preço adulterado no formulário é ignorado
+- [x] PHP disfarçado de foto é recusado
+- [x] cabeçalho X-Content-Type-Options
+- [x] cabeçalho X-Frame-Options
+- [x] cabeçalho Content-Security-Policy
+- [x] cookie de sessão protegido (HttpOnly, SameSite)
+- [x] arquivo interno inacessível /../facilit-app/app/config.php
+- [x] arquivo interno inacessível /facilit-app/app/config.php
+- [x] arquivo interno inacessível /.env
+- [x] arquivo interno inacessível /.git/config
+- [x] instalador travado depois de instalado

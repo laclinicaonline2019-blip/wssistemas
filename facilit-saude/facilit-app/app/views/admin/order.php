@@ -20,6 +20,9 @@
       <?php if (in_array($o['status'], ['aguardando_pagamento', 'expirado'], true)): ?>
         <form method="post" action="<?= url('admin/pedidos/' . $o['id'] . '/marcar-pago') ?>" data-confirm="Só marque como pago se você conferiu o pagamento no painel do gateway. Continuar?"><?= csrf_field() ?><button class="btn btn-linha btn-sm">Marcar como pago (conferido no gateway)</button></form>
       <?php endif; ?>
+      <?php if ($o['status'] === 'cancelado' && $o['paid_at']): ?>
+        <form method="post" action="<?= url('admin/pedidos/' . $o['id'] . '/estornado') ?>" data-confirm="Confirma que o valor já foi devolvido ao cliente?"><?= csrf_field() ?><button class="btn btn-sm">Já devolvi o dinheiro</button></form>
+      <?php endif; ?>
       <?php if (!in_array($o['status'], ['realizado', 'cancelado', 'estornado', 'expirado'], true)): ?>
         <form method="post" action="<?= url('admin/pedidos/' . $o['id'] . '/cancelar') ?>" style="display:flex;gap:6px" data-confirm="Cancelar e estornar este pedido?"><?= csrf_field() ?><input name="motivo" placeholder="Motivo" required aria-label="Motivo"><button class="btn btn-perigo btn-sm">Cancelar/estornar</button></form>
       <?php endif; ?>

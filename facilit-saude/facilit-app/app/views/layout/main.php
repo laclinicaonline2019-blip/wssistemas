@@ -64,6 +64,7 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
       <div><h4>Pacientes</h4><ul>
         <li><a href="<?= url('como-funciona') ?>">Como funciona</a></li>
         <li><a href="<?= url('buscar') ?>">Ver todas as ofertas</a></li>
+        <li><a href="<?= url('pedir-orcamento') ?>">Pedir orçamento</a></li>
         <li><a href="<?= url('meus-pedidos') ?>">Meus pedidos</a></li></ul></div>
       <div><h4>Clínicas</h4><ul>
         <li><a href="<?= url('para-clinicas') ?>">Vender na Facilit</a></li>

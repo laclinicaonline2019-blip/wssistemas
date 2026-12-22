@@ -116,7 +116,7 @@ final class ClinicController
             $motivo = trim((string)input('motivo'));
             if ($motivo === '') throw new RuntimeException('Informe o motivo para o paciente.');
             Orders::cancel($o, $motivo, 'clínica');
-        }, 'Pedido cancelado. O paciente foi avisado e o estorno foi solicitado.');
+        }, 'Pedido cancelado. O paciente foi avisado e o valor pago será devolvido.');
     }
 
     public function orderMessage(string $id): void

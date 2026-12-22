@@ -81,6 +81,11 @@ final class AsaasGateway extends PaymentGateway
         return true;
     }
 
+    public function void(array $order): void
+    {
+        if (!empty($order['gateway_payment_id'])) $this->call('DELETE', '/payments/' . $order['gateway_payment_id']);
+    }
+
     /** Cria uma subconta Asaas para a clínica e devolve [walletId, accountId]. */
     public function createSubaccount(array $clinic, array $owner, float $faturamento): array
     {

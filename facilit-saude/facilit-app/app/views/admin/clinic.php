@@ -40,6 +40,16 @@
       <div class="campo"><input name="motivo" placeholder="Mensagem para a clínica (opcional)" aria-label="Motivo"></div>
       <button class="btn">Salvar e avisar a clínica</button>
     </form>
+    <div class="caixa">
+      <h3>Comissão de quem paga na clínica</h3>
+      <form method="post" action="<?= url('admin/clinicas/' . $c['id']) ?>" class="linha-form"><?= csrf_field() ?><input type="hidden" name="acao" value="ciclo">
+        <div><label for="fc">Fechamento</label><select id="fc" name="fechamento_ciclo"><?php foreach (Periodo::TIPOS as $k => $v): ?><option value="<?= $k ?>" <?= $c['fechamento_ciclo'] === $k ? 'selected' : '' ?>><?= $v ?></option><?php endforeach; ?></select></div>
+        <button class="btn btn-linha">Salvar</button></form>
+      <p class="small" style="margin:14px 0 8px">Situação: <?= (int)$c['inadimplente'] ? '<span class="st st-bad">Inadimplente desde ' . date_br($c['inadimplente_desde'], false) . '</span>' : '<span class="st st-ok">Em dia</span>' ?> <a href="<?= url('admin/recebimentos', ['clinica' => $c['id']]) ?>">Ver cobranças</a></p>
+      <form method="post" action="<?= url('admin/clinicas/' . $c['id']) ?>"><?= csrf_field() ?>
+        <?php if ((int)$c['inadimplente']): ?><button class="btn btn-verde btn-sm" name="acao" value="em_dia">Retirar inadimplência</button>
+        <?php else: ?><button class="btn btn-perigo btn-sm" name="acao" value="inadimplente">Marcar como inadimplente</button><?php endif; ?></form>
+    </div>
     <form class="caixa" method="post" action="<?= url('admin/clinicas/' . $c['id']) ?>">
       <?= csrf_field() ?><input type="hidden" name="acao" value="recebimento">
       <h3>Recebimento</h3>

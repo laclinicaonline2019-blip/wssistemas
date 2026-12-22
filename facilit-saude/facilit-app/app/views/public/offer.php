@@ -56,6 +56,7 @@
         <p class="small muted">Entre com uma conta de paciente para comprar.</p>
       <?php endif; ?>
       </div>
+      <a class="btn btn-linha btn-bloco" style="margin-top:8px" href="<?= url('pedir-orcamento', ['clinica' => $clinic['slug'], 'servico' => $o['titulo']]) ?>"><?= icon('chat') ?>Pedir orçamento</a>
       <div class="split-nota"><?= icon('shield', 'ic') ?> Pagamento seguro por Pix ou cartão. Se a clínica não puder atender, você recebe o dinheiro de volta.</div>
       <hr style="border:0;border-top:1px solid var(--linha);margin:18px 0">
       <?php partial('clinic_card', ['c' => $clinic + ['ofertas' => (int)DB::value('SELECT COUNT(*) FROM offers WHERE clinic_id = ? AND ativo = 1', [$clinic['id']])]]); ?>

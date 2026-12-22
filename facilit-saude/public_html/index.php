@@ -22,8 +22,10 @@ set_exception_handler(function (Throwable $e) {
 
 Security::boot();
 
+Upgrade::run();
 Orders::expireStale();
 Commission::applyDue();
+Fechamento::daily();
 
 $r = new Router();
 
@@ -125,6 +127,7 @@ $r->get('/admin/pedidos', [AdminController::class, 'orders']);
 $r->get('/admin/pedidos/{id}', [AdminController::class, 'order']);
 $r->post('/admin/pedidos/{id}/cancelar', [AdminController::class, 'orderCancel']);
 $r->post('/admin/pedidos/{id}/marcar-pago', [AdminController::class, 'orderMarkPaid']);
+$r->post('/admin/pedidos/{id}/estornado', [AdminController::class, 'orderMarkRefunded']);
 $r->get('/admin/categorias', [AdminController::class, 'categories']);
 $r->post('/admin/categorias', [AdminController::class, 'categorySave']);
 $r->post('/admin/especialidades', [AdminController::class, 'specialtySave']);
@@ -139,6 +142,42 @@ $r->get('/admin/comissoes', [AdminController::class, 'commissions']);
 $r->post('/admin/comissoes', [AdminController::class, 'commissionSave']);
 $r->get('/admin/avaliacoes', [AdminController::class, 'reviews']);
 $r->post('/admin/avaliacoes/{id}', [AdminController::class, 'reviewModerate']);
+
+/* Clientes do WhatsApp, orçamentos, comissões a receber e premiação */
+$r->get('/pedir-orcamento', [QuoteController::class, 'form']);
+$r->post('/pedir-orcamento', [QuoteController::class, 'submit']);
+$r->get('/orcamento/{grupo}', [QuoteController::class, 'client']);
+$r->post('/orcamento/{grupo}/aceitar', [QuoteController::class, 'accept']);
+$r->post('/orcamento/{grupo}/paguei', [QuoteController::class, 'paid']);
+$r->get('/responder-orcamento/{token}', [QuoteController::class, 'clinicForm']);
+$r->post('/responder-orcamento/{token}', [QuoteController::class, 'clinicAnswer']);
+
+$r->get('/painel/orcamentos', [ClinicQuoteController::class, 'index']);
+$r->get('/painel/orcamentos/{id}', [ClinicQuoteController::class, 'show']);
+$r->post('/painel/orcamentos/{id}', [ClinicQuoteController::class, 'save']);
+$r->get('/painel/fechamentos', [ClinicQuoteController::class, 'closings']);
+$r->get('/painel/fechamentos/{id}', [ClinicQuoteController::class, 'closing']);
+
+$r->get('/admin/whatsapp', [LeadController::class, 'contacts']);
+$r->post('/admin/whatsapp', [LeadController::class, 'contactCreate']);
+$r->get('/admin/whatsapp/configurar', [LeadController::class, 'config']);
+$r->post('/admin/whatsapp/configurar', [LeadController::class, 'configSave']);
+$r->get('/admin/whatsapp/{id}', [LeadController::class, 'contact']);
+$r->post('/admin/whatsapp/{id}', [LeadController::class, 'contactSave']);
+$r->get('/admin/encaminhamentos', [LeadController::class, 'referrals']);
+$r->get('/admin/encaminhamentos/{id}', [LeadController::class, 'referral']);
+$r->post('/admin/encaminhamentos/{id}', [LeadController::class, 'referralSave']);
+$r->get('/admin/recebimentos', [BillingController::class, 'index']);
+$r->get('/admin/recebimentos/relatorio', [BillingController::class, 'report']);
+$r->post('/admin/recebimentos/fechar', [BillingController::class, 'closeNow']);
+$r->post('/admin/recebimentos/regras', [BillingController::class, 'rules']);
+$r->get('/admin/recebimentos/{id}', [BillingController::class, 'show']);
+$r->post('/admin/recebimentos/{id}', [BillingController::class, 'save']);
+$r->get('/admin/premiacao', [BillingController::class, 'prizes']);
+$r->post('/admin/premiacao', [BillingController::class, 'prizesSave']);
+
+$r->get('/webhook/whatsapp', fn() => WhatsApp::verifyWebhook());
+$r->post('/webhook/whatsapp', fn() => WhatsApp::handleWebhook());
 
 /* Webhooks dos gateways (sem CSRF; cada um tem a própria autenticação) */
 if (str_starts_with((string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), rtrim((string)parse_url(base_url(), PHP_URL_PATH), '/') . '/webhook/')) {

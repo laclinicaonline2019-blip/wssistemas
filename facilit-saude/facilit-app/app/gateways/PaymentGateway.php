@@ -43,6 +43,11 @@ abstract class PaymentGateway
     }
 
     /** Gateway que será usado para cobrar pedidos de uma clínica (ou null se ela não pode vender). */
+    /** Cancela no gateway a cobrança que ainda não foi paga. Quem não tem esse recurso não faz nada. */
+    public function void(array $order): void
+    {
+    }
+
     public static function resolveForClinic(array $clinic): ?string
     {
         $g = $clinic['gateway'] ?? null;

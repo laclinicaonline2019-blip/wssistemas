@@ -59,12 +59,12 @@ final class AdminController
         if (!$c) abort(404);
         $acao = (string)input('acao');
         if ($acao === 'aprovar') {
-            DB::update('clinics', ['status' => 'ativa', 'aprovada_em' => $c['aprovada_em'] ?: now(), 'motivo_status' => null], 'id = :id', ['id' => $c['id']]);
+            DB::update('clinics', ['status' => 'ativa', 'aprovada_em' => $c['aprovada_em'] ?: now(), 'motivo_status' => null, 'suspensa_por_debito' => 0], 'id = :id', ['id' => $c['id']]);
             notify(null, (int)$c['id'], 'Sua clínica foi aprovada! Os procedimentos já podem aparecer na vitrine.', 'painel', 'conta');
             Security::audit('clinica.aprovar', 'clinic', (int)$c['id']);
             flash('ok', 'Clínica aprovada.');
         } elseif ($acao === 'suspender') {
-            DB::update('clinics', ['status' => 'suspensa', 'motivo_status' => mb_substr(trim((string)input('motivo')), 0, 250)], 'id = :id', ['id' => $c['id']]);
+            DB::update('clinics', ['status' => 'suspensa', 'suspensa_por_debito' => 0, 'motivo_status' => mb_substr(trim((string)input('motivo')), 0, 250)], 'id = :id', ['id' => $c['id']]);
             notify(null, (int)$c['id'], 'Sua clínica foi suspensa. Motivo: ' . mb_substr(trim((string)input('motivo')), 0, 150), 'painel', 'conta');
             Security::audit('clinica.suspender', 'clinic', (int)$c['id'], ['motivo' => input('motivo')]);
             flash('ok', 'Clínica suspensa.');
@@ -79,6 +79,24 @@ final class AdminController
                 'asaas_wallet_id' => trim((string)input('asaas_wallet_id')) ?: null], 'id = :id', ['id' => $c['id']]);
             Security::audit('clinica.recebimento', 'clinic', (int)$c['id']);
             flash('ok', 'Dados de recebimento atualizados.');
+        } elseif ($acao === 'ciclo') {
+            $ciclo = Periodo::tipo((string)input('fechamento_ciclo'));
+            DB::update('clinics', ['fechamento_ciclo' => $ciclo], 'id = :id', ['id' => $c['id']]);
+            notify(null, (int)$c['id'], 'Sua comissão passa a ter fechamento ' . mb_strtolower(Periodo::TIPOS[$ciclo]) . '.', 'painel/fechamentos', 'cobranca');
+            Security::audit('clinica.ciclo', 'clinic', (int)$c['id'], ['ciclo' => $ciclo]);
+            flash('ok', 'Fechamento ' . mb_strtolower(Periodo::TIPOS[$ciclo]) . ' salvo.');
+        } elseif ($acao === 'inadimplente') {
+            Fechamento::markDebtor((int)$c['id']);
+            Security::audit('clinica.inadimplente', 'clinic', (int)$c['id'], ['origem' => 'admin']);
+            flash('ok', 'Clínica marcada como inadimplente. Ela não recebe novos clientes.');
+        } elseif ($acao === 'em_dia') {
+            if (DB::value("SELECT COUNT(*) FROM closings WHERE clinic_id = ? AND status <> 'pago' AND vencimento < ?", [$c['id'], date('Y-m-d')])) {
+                flash('erro', 'Há comissão vencida. Dê a baixa ou mude o vencimento em Receber das clínicas.');
+            } else {
+                Fechamento::release((int)$c['id']);
+                Security::audit('clinica.em_dia', 'clinic', (int)$c['id']);
+                flash('ok', 'Clínica em dia de novo.');
+            }
         } elseif ($acao === 'destaque') {
             $ofId = (int)input('offer_id');
             $dias = (int)input('dias');
@@ -125,6 +143,17 @@ final class AdminController
         } catch (RuntimeException $e) {
             flash('erro', $e->getMessage());
         }
+        redirect('admin/pedidos/' . $o['id']);
+    }
+
+    /** O dinheiro foi devolvido à mão no painel do gateway. */
+    public function orderMarkRefunded(string $id): void
+    {
+        $o = Orders::find((int)$id);
+        if (!$o || $o['status'] !== 'cancelado' || !$o['paid_at']) abort(404);
+        Orders::markRefunded((int)$o['id'], 'devolvido manualmente');
+        Security::audit('pedido.estorno_manual', 'order', (int)$o['id']);
+        flash('ok', 'Devolução registrada.');
         redirect('admin/pedidos/' . $o['id']);
     }
 

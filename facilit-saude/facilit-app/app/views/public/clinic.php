@@ -53,7 +53,8 @@
           <?php if ($c['responsavel_tecnico']): ?><div class="info-linha"><?= icon('shield') ?><span>Responsável técnico: <?= e($c['responsavel_tecnico']) ?> <?= e($c['registro_conselho']) ?></span></div><?php endif; ?>
           <div class="info-linha"><?= icon('building') ?><span class="small muted">CNPJ <?= e($c['cnpj']) ?></span></div>
         </div>
-        <a class="btn btn-linha btn-bloco btn-sm" style="margin-top:14px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=<?= rawurlencode($c['endereco'] . ', ' . $c['numero'] . ', ' . $c['bairro'] . ', ' . $c['cidade']) ?>"><?= icon('pin') ?>Ver no mapa</a>
+        <a class="btn btn-verde btn-bloco" style="margin-top:14px" href="<?= url('pedir-orcamento', ['clinica' => $c['slug']]) ?>"><?= icon('chat') ?>Pedir orçamento</a>
+        <a class="btn btn-linha btn-bloco btn-sm" style="margin-top:8px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=<?= rawurlencode($c['endereco'] . ', ' . $c['numero'] . ', ' . $c['bairro'] . ', ' . $c['cidade']) ?>"><?= icon('pin') ?>Ver no mapa</a>
       </div>
       <?php if ($servicos): ?>
       <div class="caixa"><h3>Serviços</h3>

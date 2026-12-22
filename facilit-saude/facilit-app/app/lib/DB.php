@@ -75,6 +75,7 @@ final class DB
     public static function tx(callable $fn)
     {
         $pdo = self::pdo();
+        if ($pdo->inTransaction()) return $fn(); // já dentro de uma transação: participa dela
         $pdo->beginTransaction();
         try {
             $r = $fn();

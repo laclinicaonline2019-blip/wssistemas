@@ -1,3 +1,5 @@
+<?php if ($est = Orders::pendingRefunds()): ?><div class="flash flash-erro"><span><strong>Falta devolver dinheiro ao cliente.</strong> O gateway não estornou sozinho:
+  <?php foreach ($est as $x): ?><a href="<?= url('admin/pedidos/' . $x['id']) ?>"><?= e($x['codigo']) ?></a> (<?= e($x['paciente']) ?>, <?= money($x['total']) ?>) <?php endforeach; ?></span></div><?php endif; ?>
 <div class="cab-pag"><div><h1>Visão geral</h1><p><?= ucfirst(strftime_br()) ?></p></div></div>
 <?php if (setting('modo_demo', '0') === '1'): ?><div class="flash flash-warn">Modo demonstração ligado: pagamentos são simulados. Desligue em <a href="<?= url('admin/configuracoes') ?>">&nbsp;Pagamentos e ajustes&nbsp;</a> antes de abrir ao público.</div><?php endif; ?>
 <?php if (!(int)Auth::user()['totp_ativo']): ?><div class="flash flash-warn">Sua conta de administrador ainda não tem verificação em duas etapas. <a href="<?= url('seguranca') ?>">&nbsp;Ativar agora</a></div><?php endif; ?>

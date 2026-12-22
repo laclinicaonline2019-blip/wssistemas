@@ -46,6 +46,8 @@
     });
   });
 
+  $$('[data-print]').forEach(b => b.addEventListener('click', () => window.print()));
+
   // Chat: rola para a última mensagem
   $$('.chat').forEach(c => { c.scrollTop = c.scrollHeight; });
 
