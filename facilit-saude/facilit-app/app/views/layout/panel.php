@@ -11,6 +11,7 @@ if ($isAdmin) {
         ['/admin/whatsapp', 'whatsapp', 'Clientes WhatsApp', false, (int)DB::value("SELECT COUNT(DISTINCT contact_id) FROM wa_messages WHERE direcao = 'in' AND lida_em IS NULL AND contact_id IS NOT NULL") ?: null],
         ['/admin/encaminhamentos', 'arrow', 'Clientes nas clínicas', false, (int)DB::value("SELECT COUNT(*) FROM referrals WHERE status = 'novo'") ?: null],
         ['/admin/recebimentos', 'card', 'Receber das clínicas', false, (int)DB::value("SELECT COUNT(*) FROM closings WHERE status IN ('aberto','parcial') AND vencimento < ?", [date('Y-m-d')]) ?: null],
+        ['/admin/conciliacao', 'check', 'Conciliação', false, Conciliacao::abertas() ?: null],
         ['/admin/premiacao', 'star', 'Sorteio mensal', false, (int)DB::value("SELECT COUNT(*) FROM payment_claims WHERE status = 'divergente'") ?: null],
         ['/admin/categorias', 'list', 'Serviços (categorias)', false, (int)DB::value('SELECT COUNT(*) FROM categories WHERE criada_por_clinic_id IS NOT NULL AND created_at > ?', [date('Y-m-d H:i:s', strtotime('-14 days'))]) ?: null],
         ['/admin/comissoes', 'wallet', 'Taxas de comissão', false, null],

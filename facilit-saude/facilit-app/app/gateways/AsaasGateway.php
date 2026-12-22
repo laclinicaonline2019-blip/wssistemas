@@ -94,6 +94,55 @@ final class AsaasGateway extends PaymentGateway
         return false;
     }
 
+    /** Consulta com uma nova tentativa quando o Asaas oscila. */
+    private function get(string $path): array
+    {
+        try {
+            return $this->call('GET', $path);
+        } catch (RuntimeException $e) {
+            if (preg_match('/HTTP 40[134]/', $e->getMessage())) throw $e;
+            usleep(700000);
+            return $this->call('GET', $path);
+        }
+    }
+
+    /** Uma cobrança, ou null se ela não existe. */
+    public function payment(string $id): ?array
+    {
+        try {
+            return $this->get('/payments/' . rawurlencode($id));
+        } catch (RuntimeException $e) {
+            if (str_contains($e->getMessage(), 'HTTP 404')) return null;
+            throw $e;
+        }
+    }
+
+    /** Todas as cobranças de um pedido (uma nova tentativa pode ter criado outra). */
+    public function paymentsOf(string $codigo): array
+    {
+        return $this->get('/payments?' . http_build_query(['externalReference' => $codigo, 'limit' => 20]))['data'] ?? [];
+    }
+
+    /** Cobranças criadas no período. @return array{0:array,1:bool} lista e se ela está completa */
+    public function listPayments(string $de, string $ate): array
+    {
+        $path = fn(int $off) => '/payments?' . http_build_query(['limit' => 100, 'offset' => $off, 'dateCreated[ge]' => $de, 'dateCreated[le]' => $ate]);
+        $r = $this->get($path(0));
+        $l = $r['data'] ?? [];
+        $total = (int)($r['totalCount'] ?? count($l));
+        $resto = $total > 100 ? range(100, min($total, 10000) - 1, 100) : [];
+        // O Asaas demora alguns segundos por página: busca de 5 em 5
+        foreach (array_chunk($resto, 5) as $lote) {
+            $urls = [];
+            foreach ($lote as $off) $urls[$off] = $this->base() . $path($off);
+            foreach (Http::getMany($urls, ['access_token' => (string)decrypt_secret(setting('asaas_api_key'))]) as $off => $d) {
+                $d ??= $this->get($path($off)); // falhou: repete sozinha, e o erro aparece se continuar
+                array_push($l, ...($d['data'] ?? []));
+            }
+        }
+        return [$l, $total <= 10000];
+    }
+
     /** Carteiras da própria plataforma: o Asaas não aceita split para elas. */
     public function ownWallets(): array
     {

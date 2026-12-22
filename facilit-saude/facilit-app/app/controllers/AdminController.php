@@ -6,6 +6,7 @@ final class AdminController
     public function __construct()
     {
         Auth::requireRole('admin');
+        Conciliacao::auto();
     }
 
     public function dashboard(): void

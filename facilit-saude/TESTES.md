@@ -346,3 +346,35 @@ Os avisos do Asaas foram reenviados pelo teste, com os dados reais de cada cobra
 | Estorno de boleto | o Asaas não faz pela API: devolução manual |
 | Conciliação de 3 vendas (R$ 360 = R$ 306 clínica + R$ 54 comissão) com extrato, relatório e painel da clínica | passou |
 | Comissão menor que a tarifa, ou carteira inexistente | o Asaas recusa a cobrança; o administrador é avisado |
+
+## Conciliação com o Asaas (sandbox real): 29/29
+
+- [x] boleto pago e repassado: confere
+- [x] cartão: confere, com data do repasse
+- [x] aviso perdido: acusa pago no Asaas e oferece corrigir
+- [x] aguardando pagamento: em andamento
+- [x] corrigir marca como pago e passa a conferir
+- [x] pagamentos sem pedido no sistema são apontados
+- [x] estorno feito no painel do Asaas é percebido
+- [x] corrigir marca como estornado e confere
+- [x] valor diferente é apontado
+- [x] repasse diferente é apontado
+- [x] pedido expirado com cobrança aberta é apontado
+- [x] corrigir cancela a cobrança no Asaas
+- [x] carteira trocada é apontada
+- [x] estornado aqui e não no Asaas é apontado
+- [x] pago aqui e não no Asaas é apontado
+- [x] diferença corrigida volta a conferir
+- [x] "Já resolvi" permanece após nova conferência
+- [x] repetir não duplica linhas
+- [x] se o problema muda, volta para a lista
+- [x] líquido da tela = extrato do Asaas
+- [x] totais da tela fecham (pago = clínica + tarifa + líquido)
+- [x] planilha traz todos os pedidos
+- [x] filtros abrem
+- [x] bloqueado para clínica, paciente e visitante
+- [x] sem CSRF é recusado
+- [x] cliente que pagou duas vezes é apontado
+- [x] conferir só esse pedido não esconde o pagamento repetido
+- [x] rotina diária (cron) funciona
+- [x] versão anterior (já entregue) atualiza e abre a Conciliação

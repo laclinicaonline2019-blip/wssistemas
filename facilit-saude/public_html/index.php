@@ -173,6 +173,9 @@ $r->post('/admin/recebimentos/fechar', [BillingController::class, 'closeNow']);
 $r->post('/admin/recebimentos/regras', [BillingController::class, 'rules']);
 $r->get('/admin/recebimentos/{id}', [BillingController::class, 'show']);
 $r->post('/admin/recebimentos/{id}', [BillingController::class, 'save']);
+$r->get('/admin/conciliacao', [ReconciliationController::class, 'index']);
+$r->post('/admin/conciliacao', [ReconciliationController::class, 'run']);
+$r->post('/admin/conciliacao/{id}', [ReconciliationController::class, 'save']);
 $r->get('/admin/premiacao', [BillingController::class, 'prizes']);
 $r->post('/admin/premiacao', [BillingController::class, 'prizesSave']);
 

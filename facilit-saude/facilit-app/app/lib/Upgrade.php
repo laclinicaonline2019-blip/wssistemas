@@ -7,22 +7,23 @@ declare(strict_types=1);
  */
 final class Upgrade
 {
-    public const VERSAO = 2;
+    public const VERSAO = 3;
 
     public static function run(): void
     {
         if ((int)DB::value("SELECT valor FROM settings WHERE chave = 'schema_versao'") >= self::VERSAO) return;
         $mysql = DB::driver() !== 'sqlite';
-        if ($mysql) DB::value("SELECT GET_LOCK('facilit_upgrade', 30)"); // um acesso atualiza, os outros esperam
+        if ($mysql) DB::value("SELECT GET_LOCK(CONCAT('facilit_upgrade_', MD5(DATABASE())), 30)"); // um acesso atualiza, os outros esperam
         try {
             if ((int)DB::value("SELECT valor FROM settings WHERE chave = 'schema_versao'") >= self::VERSAO) return;
             self::v2();
+            self::file('upgrade-3.sql');
             foreach (['sorteio_trava', 'rotina_financeira_em'] as $k) {
                 if (!DB::value('SELECT COUNT(*) FROM settings WHERE chave = ?', [$k])) set_setting($k, '');
             }
             set_setting('schema_versao', (string)self::VERSAO);
         } finally {
-            if ($mysql) DB::value("SELECT RELEASE_LOCK('facilit_upgrade')");
+            if ($mysql) DB::value("SELECT RELEASE_LOCK(CONCAT('facilit_upgrade_', MD5(DATABASE())))");
         }
     }
 
@@ -35,8 +36,13 @@ final class Upgrade
             'suspensa_por_debito' => 'TINYINT NOT NULL DEFAULT 0',
         ] as $col => $def) self::addColumn('clinics', $col, $def);
 
-        // MySQL confirma cada CREATE na hora; por isso todo passo pode ser repetido sem erro.
-        foreach (self::statements((string)file_get_contents(APP_ROOT . '/database/upgrade-2.sql')) as $sql) {
+        self::file('upgrade-2.sql');
+    }
+
+    /** MySQL confirma cada CREATE na hora; por isso todo passo pode ser repetido sem erro. */
+    private static function file(string $nome): void
+    {
+        foreach (self::statements((string)file_get_contents(APP_ROOT . '/database/' . $nome)) as $sql) {
             try {
                 DB::pdo()->exec($sql);
             } catch (PDOException $e) {

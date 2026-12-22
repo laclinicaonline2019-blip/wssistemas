@@ -43,4 +43,30 @@ final class Http
         if ($status >= 400) log_app('HTTP ' . $status, ['url' => $url, 'resposta' => mb_substr((string)$raw, 0, 2000)]);
         return ['status' => $status, 'body' => $decoded ?? $raw, 'raw' => (string)$raw];
     }
+
+    /** Várias consultas GET ao mesmo tempo. @return array<int|string, ?array> corpo de cada uma, ou null se falhou */
+    public static function getMany(array $urls, array $headers = []): array
+    {
+        $h = ['Accept: application/json', 'User-Agent: FacilitSaude/1.0'];
+        foreach ($headers as $k => $v) $h[] = "$k: $v";
+        $mh = curl_multi_init();
+        $chs = [];
+        foreach ($urls as $k => $u) {
+            $chs[$k] = curl_init($u);
+            curl_setopt_array($chs[$k], [CURLOPT_HTTPHEADER => $h, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 40, CURLOPT_CONNECTTIMEOUT => 10]);
+            curl_multi_add_handle($mh, $chs[$k]);
+        }
+        do {
+            $st = curl_multi_exec($mh, $rodando);
+            if ($rodando) curl_multi_select($mh, 1.0);
+        } while ($rodando && $st === CURLM_OK);
+        $out = [];
+        foreach ($chs as $k => $ch) {
+            $b = json_decode((string)curl_multi_getcontent($ch), true);
+            $out[$k] = curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200 && is_array($b) ? $b : null;
+            curl_multi_remove_handle($mh, $ch);
+        }
+        curl_multi_close($mh);
+        return $out;
+    }
 }

@@ -75,6 +75,23 @@ Pagamento pelo site gera cupom sozinho quando o atendimento é confirmado. Termi
 
 **Asaas:** ligue *Integrações → Segurança → Habilitar Split* na conta da Facilit. O botão que cria a conta da clínica só funciona se a conta da Facilit for de **CNPJ**. Com conta de CPF, a clínica abre a conta dela e informa o Wallet ID. A comissão precisa cobrir a tarifa do Asaas, senão ele recusa a cobrança (aparece em vermelho na *Visão geral*). No Pix, o Asaas pode pedir sua autorização por SMS ou Token para devolver. Boleto não tem estorno automático: o pedido aparece em vermelho na *Visão geral* até você devolver o valor.
 
+## Conciliação com o Asaas
+
+*Admin → Conciliação* compara cada pedido com a cobrança real: valor, pagamento, parte da clínica, tarifa e devolução. Clique em **Conferir agora** para o mês da tela. O Asaas demora alguns segundos para responder.
+
+- **Confere:** tudo igual. **Em andamento:** falta algo normal, como o cliente pagar. **Divergente:** precisa de você.
+- Quando há correção segura, aparece um botão (*Marcar como pago*, *Marcar como estornado*, *Cancelar cobrança*). O sistema consulta o Asaas de novo antes de corrigir. Nada é corrigido sozinho.
+- *Já resolvi* tira o caso da lista. Ele volta se a situação mudar.
+- Vendas por Mercado Pago e Cielo não entram.
+
+**Para conferir todo dia sozinho**, crie em cPanel → *Tarefas Cron* uma tarefa diária, com o seu usuário no lugar de SEU_USUARIO:
+
+```
+php /home/SEU_USUARIO/facilit-app/cron.php
+```
+
+Sem o cron, a conferência dos últimos 60 dias tenta rodar quando você abre o painel, no máximo a cada 12 horas. Isso depende da hospedagem.
+
 ## Atualizar uma instalação que já existe
 
 1. Faça backup do banco e das pastas.
