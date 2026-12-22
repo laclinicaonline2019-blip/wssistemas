@@ -1,0 +1,152 @@
+<?php
+declare(strict_types=1);
+
+define('PUBLIC_DIR', __DIR__);
+// Procura a pasta do sistema: ao lado (estrutura padrão) ou um nível acima da public_html (recomendado na HostGator)
+$__app = is_file(dirname(__DIR__) . '/app/bootstrap.php') ? dirname(__DIR__) : (is_file(__DIR__ . '/../facilit-app/app/bootstrap.php') ? realpath(__DIR__ . '/../facilit-app') : dirname(__DIR__));
+require $__app . '/app/bootstrap.php';
+
+// "old input" de um único ciclo
+$_SESSION['_old_now'] = $_SESSION['_old'] ?? [];
+unset($_SESSION['_old']);
+
+set_exception_handler(function (Throwable $e) {
+    log_app('Erro não tratado: ' . $e->getMessage(), ['arquivo' => $e->getFile() . ':' . $e->getLine()]);
+    http_response_code(500);
+    if (config('debug')) {
+        echo '<pre>' . e((string)$e) . '</pre>';
+    } else {
+        view('public/error', ['code' => 500, 'title' => 'Algo deu errado', 'msg' => 'Tente novamente em instantes.']);
+    }
+});
+
+Security::boot();
+
+Orders::expireStale();
+Commission::applyDue();
+
+$r = new Router();
+
+/* Vitrine pública */
+$r->get('/', [PublicController::class, 'home']);
+$r->get('/buscar', [PublicController::class, 'search']);
+$r->get('/categoria/{slug}', [PublicController::class, 'category']);
+$r->get('/oferta/{id}', [PublicController::class, 'offer']);
+$r->get('/clinica/{slug}', [PublicController::class, 'clinic']);
+$r->get('/para-clinicas', [PublicController::class, 'forClinics']);
+$r->get('/como-funciona', [PublicController::class, 'howItWorks']);
+$r->get('/termos', [PublicController::class, 'terms']);
+
+/* Conta */
+$r->get('/entrar', [AuthController::class, 'loginForm']);
+$r->post('/entrar', [AuthController::class, 'login']);
+$r->get('/cadastro', [AuthController::class, 'registerForm']);
+$r->post('/cadastro', [AuthController::class, 'register']);
+$r->get('/associar-clinica', [AuthController::class, 'clinicForm']);
+$r->post('/associar-clinica', [AuthController::class, 'clinicRegister']);
+$r->post('/sair', [AuthController::class, 'logout']);
+$r->get('/esqueci-senha', [AuthController::class, 'forgotForm']);
+$r->post('/esqueci-senha', [AuthController::class, 'forgot']);
+$r->get('/redefinir-senha/{token}', [AuthController::class, 'resetForm']);
+$r->post('/redefinir-senha/{token}', [AuthController::class, 'reset']);
+$r->get('/entrar/verificacao', [AuthController::class, 'twoFactorForm']);
+$r->post('/entrar/verificacao', [AuthController::class, 'twoFactor']);
+$r->get('/seguranca', [SecurityController::class, 'index']);
+$r->post('/seguranca/senha', [SecurityController::class, 'password']);
+$r->post('/seguranca/2fa/ativar', [SecurityController::class, 'enable2fa']);
+$r->post('/seguranca/2fa/desativar', [SecurityController::class, 'disable2fa']);
+
+/* Paciente */
+$r->get('/sacola', [CustomerController::class, 'cart']);
+$r->post('/sacola/adicionar', [CustomerController::class, 'cartAdd']);
+$r->post('/sacola/atualizar', [CustomerController::class, 'cartUpdate']);
+$r->post('/sacola/cupom', [CustomerController::class, 'cartCoupon']);
+$r->get('/finalizar', [CustomerController::class, 'checkout']);
+$r->post('/finalizar', [CustomerController::class, 'placeOrder']);
+$r->get('/pagamento/{codigo}', [CustomerController::class, 'payment']);
+$r->post('/pagamento/{codigo}/cartao', [CustomerController::class, 'payCard']);
+$r->post('/pagamento/{codigo}/simular', [CustomerController::class, 'payDemo']);
+$r->get('/pedido/{codigo}/status', [CustomerController::class, 'orderStatus']);
+$r->get('/meus-pedidos', [CustomerController::class, 'orders']);
+$r->get('/pedido/{codigo}', [CustomerController::class, 'order']);
+$r->post('/pedido/{codigo}/mensagem', [CustomerController::class, 'orderMessage']);
+$r->post('/pedido/{codigo}/cancelar', [CustomerController::class, 'orderCancel']);
+$r->post('/pedido/{codigo}/avaliar', [CustomerController::class, 'orderReview']);
+$r->get('/minha-conta', [CustomerController::class, 'account']);
+$r->post('/minha-conta', [CustomerController::class, 'accountSave']);
+$r->post('/favoritar/{id}', [CustomerController::class, 'favorite']);
+$r->get('/notificacoes', [CustomerController::class, 'notifications']);
+
+/* Painel da clínica */
+$r->get('/painel', [ClinicController::class, 'dashboard']);
+$r->get('/painel/pedidos', [ClinicController::class, 'orders']);
+$r->get('/painel/pedidos/novos.json', [ClinicController::class, 'ordersFeed']);
+$r->get('/painel/pedido/{id}', [ClinicController::class, 'order']);
+$r->post('/painel/pedido/{id}/aceitar', [ClinicController::class, 'orderAccept']);
+$r->post('/painel/pedido/{id}/agendar', [ClinicController::class, 'orderSchedule']);
+$r->post('/painel/pedido/{id}/realizar', [ClinicController::class, 'orderComplete']);
+$r->post('/painel/pedido/{id}/cancelar', [ClinicController::class, 'orderCancel']);
+$r->post('/painel/pedido/{id}/mensagem', [ClinicController::class, 'orderMessage']);
+$r->post('/painel/validar-voucher', [ClinicController::class, 'voucherLookup']);
+$r->get('/painel/ofertas', [ClinicController::class, 'offers']);
+$r->get('/painel/ofertas/nova', [ClinicController::class, 'offerForm']);
+$r->get('/painel/ofertas/{id}/editar', [ClinicController::class, 'offerForm']);
+$r->post('/painel/ofertas/salvar', [ClinicController::class, 'offerSave']);
+$r->post('/painel/ofertas/{id}/alternar', [ClinicController::class, 'offerToggle']);
+$r->post('/painel/ofertas/{id}/duplicar', [ClinicController::class, 'offerDuplicate']);
+$r->get('/painel/medicos', [ClinicController::class, 'doctors']);
+$r->post('/painel/medicos/salvar', [ClinicController::class, 'doctorSave']);
+$r->post('/painel/medicos/{id}/alternar', [ClinicController::class, 'doctorToggle']);
+$r->get('/painel/financeiro', [ClinicController::class, 'finance']);
+$r->get('/painel/recebimento', [ClinicController::class, 'payout']);
+$r->post('/painel/recebimento', [ClinicController::class, 'payoutSave']);
+$r->post('/painel/recebimento/asaas/subconta', [ClinicController::class, 'asaasSubaccount']);
+$r->get('/painel/recebimento/mercadopago/conectar', [ClinicController::class, 'mpConnect']);
+$r->get('/painel/recebimento/mercadopago/retorno', [ClinicController::class, 'mpCallback']);
+$r->post('/painel/recebimento/mercadopago/desconectar', [ClinicController::class, 'mpDisconnect']);
+$r->get('/painel/avaliacoes', [ClinicController::class, 'reviews']);
+$r->post('/painel/avaliacoes/{id}/responder', [ClinicController::class, 'reviewReply']);
+$r->get('/painel/servicos', [ClinicController::class, 'services']);
+$r->post('/painel/servicos', [ClinicController::class, 'servicesSave']);
+$r->get('/painel/comissoes', [ClinicController::class, 'commissions']);
+$r->get('/painel/fotos', [ClinicController::class, 'photos']);
+$r->post('/painel/fotos', [ClinicController::class, 'photoUpload']);
+$r->post('/painel/fotos/{id}/excluir', [ClinicController::class, 'photoDelete']);
+$r->post('/painel/fotos/{id}/legenda', [ClinicController::class, 'photoCaption']);
+$r->get('/painel/perfil', [ClinicController::class, 'profile']);
+$r->post('/painel/perfil', [ClinicController::class, 'profileSave']);
+
+/* Admin */
+$r->get('/admin', [AdminController::class, 'dashboard']);
+$r->get('/admin/clinicas', [AdminController::class, 'clinics']);
+$r->get('/admin/clinicas/{id}', [AdminController::class, 'clinic']);
+$r->post('/admin/clinicas/{id}', [AdminController::class, 'clinicSave']);
+$r->get('/admin/pedidos', [AdminController::class, 'orders']);
+$r->get('/admin/pedidos/{id}', [AdminController::class, 'order']);
+$r->post('/admin/pedidos/{id}/cancelar', [AdminController::class, 'orderCancel']);
+$r->post('/admin/pedidos/{id}/marcar-pago', [AdminController::class, 'orderMarkPaid']);
+$r->get('/admin/categorias', [AdminController::class, 'categories']);
+$r->post('/admin/categorias', [AdminController::class, 'categorySave']);
+$r->post('/admin/especialidades', [AdminController::class, 'specialtySave']);
+$r->get('/admin/cupons', [AdminController::class, 'coupons']);
+$r->post('/admin/cupons', [AdminController::class, 'couponSave']);
+$r->get('/admin/usuarios', [AdminController::class, 'users']);
+$r->post('/admin/usuarios/{id}', [AdminController::class, 'userSave']);
+$r->get('/admin/configuracoes', [AdminController::class, 'settings']);
+$r->post('/admin/configuracoes', [AdminController::class, 'settingsSave']);
+$r->get('/admin/eventos', [AdminController::class, 'events']);
+$r->get('/admin/comissoes', [AdminController::class, 'commissions']);
+$r->post('/admin/comissoes', [AdminController::class, 'commissionSave']);
+$r->get('/admin/avaliacoes', [AdminController::class, 'reviews']);
+$r->post('/admin/avaliacoes/{id}', [AdminController::class, 'reviewModerate']);
+
+/* Webhooks dos gateways (sem CSRF; cada um tem a própria autenticação) */
+if (str_starts_with((string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH), rtrim((string)parse_url(base_url(), PHP_URL_PATH), '/') . '/webhook/')) {
+    Security::throttle('webhook', 240, 60, 300);
+}
+$r->post('/webhook/asaas', fn() => AsaasGateway::handleWebhook());
+$r->post('/webhook/mercadopago', fn() => MercadoPagoGateway::handleWebhook());
+$r->get('/webhook/mercadopago', fn() => MercadoPagoGateway::handleWebhook());
+$r->post('/webhook/cielo', fn() => CieloGateway::handleWebhook());
+
+$r->dispatch($_SERVER['REQUEST_METHOD'] ?? 'GET', $_SERVER['REQUEST_URI'] ?? '/');

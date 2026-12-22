@@ -1,0 +1,97 @@
+# Facilit Saúde — instalação na HostGator
+
+Marketplace de consultas e exames: clínicas associadas publicam procedimentos com preço e vagas, pacientes cadastrados compram online, o pagamento é dividido (split) na hora entre a clínica e a plataforma, e a clínica atende pelo gestor de pedidos.
+
+Feito em PHP 8.3 + MySQL, sem Composer: roda em qualquer plano da HostGator com cPanel.
+
+---
+
+## 1. O que tem no pacote
+
+```
+facilit-saude-hostgator/
+├── public_html/   → vai para a pasta public_html do cPanel (é o que o visitante acessa)
+├── facilit-app/   → vai para a pasta do seu usuário, FORA da public_html (código, banco, logs)
+└── LEIA-ME.md
+```
+
+Deixar `facilit-app` fora da `public_html` é a principal proteção: ninguém consegue abrir o código, a senha do banco ou os logs pelo navegador.
+
+## 2. Passo a passo no cPanel
+
+1. **PHP 8.3**: cPanel → *Selecionar versão do PHP* (ou *MultiPHP Manager*) → escolha **PHP 8.3** para o domínio. Na mesma tela, confirme que estão marcadas as extensões `pdo_mysql`, `mbstring`, `gd`, `curl`, `fileinfo`, e `openssl`.
+2. **SSL grátis**: cPanel → *SSL/TLS Status* → *Run AutoSSL*. Espere o cadeado ficar verde. O sistema força HTTPS sozinho.
+3. **Banco de dados**: cPanel → *Bancos de dados MySQL*:
+   - crie o banco (ex.: `usuario_facilit`);
+   - crie um usuário com senha forte (use o gerador de senha do cPanel);
+   - adicione o usuário ao banco com **Todos os privilégios**.
+4. **Enviar os arquivos**: cPanel → *Gerenciador de arquivos*:
+   - entre em `/home/SEU_USUARIO/` (a pasta acima da `public_html`) e envie o **zip**; clique em *Extrair*;
+   - mova a pasta `facilit-app` para `/home/SEU_USUARIO/facilit-app`;
+   - mova **o conteúdo** de `public_html` do pacote para dentro da sua `public_html` (inclua os arquivos ocultos `.htaccess` e `.user.ini` — no Gerenciador, *Configurações → Mostrar arquivos ocultos*).
+5. **E-mail remetente**: cPanel → *Contas de e-mail* → crie `nao-responda@seudominio.com.br` (usado para recuperação de senha e avisos de pedidos).
+6. **Instalar**: abra `https://seudominio.com.br/install.php`, preencha o banco, o e-mail e uma senha forte de administrador. **Não marque** "dados de demonstração" no site oficial.
+7. Depois de instalar:
+   - **apague** o arquivo `public_html/install.php` (o sistema já o trava, mas apagar é mais seguro);
+   - abra `/home/SEU_USUARIO/facilit-app/app/config.php` e troque `mail_from` pelo e-mail criado no passo 5.
+8. Entre como administrador e vá em **Segurança da conta** → ative a **verificação em duas etapas** (Google Authenticator). Depois, em **Pagamentos e ajustes**, marque *Exigir verificação em duas etapas de todos os administradores*.
+
+> Usa um subdomínio ou domínio adicional? No cPanel você escolhe a pasta raiz dele: aponte para uma pasta com o conteúdo de `public_html` e deixe `facilit-app` um nível acima dela.
+
+## 3. Configurar os pagamentos (split)
+
+Tudo em **Admin → Pagamentos e ajustes**. Comece com *Ambiente: Teste (sandbox)* e *Modo demonstração* ligado; quando os testes com dinheiro de mentira passarem, mude para **Produção** e **desligue o modo demonstração**.
+
+| Gateway | O que a plataforma configura | O que cada clínica faz | Como o split funciona |
+|---|---|---|---|
+| **Asaas** | Chave de API da conta Facilit; webhook `https://seudominio.com.br/webhook/asaas` com o token mostrado na tela | Informa o *Wallet ID* da conta Asaas dela, ou clica em "Criar conta Asaas" | A cobrança é emitida na conta da plataforma e a parte da clínica vai para a carteira dela quando o pagamento é recebido. A tarifa do Asaas sai da comissão da plataforma. |
+| **Mercado Pago** | Client ID e Client Secret da aplicação (modelo Marketplace) e a URL de redirecionamento mostrada na tela | Clica em "Conectar Mercado Pago" e autoriza | A cobrança é feita na conta da clínica e o Mercado Pago transfere a comissão (`marketplace_fee`) para a plataforma. A tarifa do Mercado Pago é descontada da clínica. |
+| **Cielo** | MerchantId e ClientSecret do contrato **Split Cielo** (Master); post de notificação `https://seudominio.com.br/webhook/cielo` | Recebe da plataforma o código de seller (*Subordinate MerchantId*) | Venda no cartão com a clínica como subordinada; a taxa da plataforma vai como MDR. Exige contrato de marketplace com a Cielo. |
+
+Sobre o dinheiro "cair na hora": o split é feito no momento em que o pagamento é confirmado. Pix fica disponível em minutos; cartão segue o calendário de recebíveis de cada gateway (a clínica pode antecipar na conta dela).
+
+## 4. Comissão da plataforma
+
+- Padrão: **15%** (Admin → Comissões).
+- Pode ser diferente **por serviço** (Admin → Serviços) ou **negociada por clínica** (Admin → Clínicas → clínica).
+- Toda mudança tem **data de vigência** e as clínicas afetadas **recebem aviso no painel na hora**. Pedidos já feitos mantêm a comissão do dia da compra.
+- Quando a clínica cadastra um serviço que não existe, ele é criado já com a comissão padrão; o admin vê em *Serviços* e pode ajustar.
+
+## 5. Segurança incluída
+
+- Código, configuração, banco e logs fora da pasta pública; `.htaccess` bloqueia arquivos ocultos, `.sql`, `.log`, execução de PHP em `uploads/` e varreduras comuns (wp-login, phpmyadmin, `../`, `union select`).
+- HTTPS obrigatório com HSTS; cabeçalhos CSP (nenhum script de terceiros ou embutido), anti-clickjacking e nosniff.
+- Senhas com bcrypt; política de senha forte; bloqueio da conta por 15 min após 5 erros; limite de tentativas por IP gravado no banco (login, cadastro, cupom, cartão, recuperação de senha).
+- Verificação em duas etapas (TOTP) para qualquer conta, obrigatória para admins se você ativar.
+- Token CSRF em todos os formulários + checagem de origem; sessão com expiração por inatividade e novo ID a cada login.
+- Todas as consultas ao banco com *prepared statements* (sem SQL injection); toda saída escapada (sem XSS).
+- Fotos enviadas são **recodificadas** (qualquer código escondido na imagem é descartado).
+- Chaves dos gateways e tokens das clínicas **criptografados** no banco (AES-256-GCM).
+- Webhooks autenticados (token do Asaas) ou conferidos direto na API do gateway (Mercado Pago e Cielo) — um aviso falso não aprova pedido.
+- Dados do cartão (Cielo) vão direto ao gateway e nunca são gravados.
+- Trilha de auditoria (Admin → Avisos e auditoria): logins, falhas, bloqueios e ações do admin.
+- Armadilha anti-robô nos cadastros.
+
+### Rotina recomendada
+- cPanel → **Backup** semanal do banco e da pasta `facilit-app/storage` (ou o JetBackup da HostGator).
+- Ative o **Cloudflare** grátis no domínio (proteção contra DDoS). Se ativar, mude `trust_cloudflare` para `true` no `config.php`.
+- Revise *Avisos e auditoria* uma vez por semana.
+- Nunca compartilhe o login de admin: crie um usuário por pessoa.
+
+## 6. Primeiro uso
+
+1. **Admin**: confira *Serviços*, *Especialidades* e a comissão padrão; configure os gateways.
+2. **Clínicas** se cadastram em `/associar-clinica` (endereço, serviços oferecidos, responsável técnico). Você aprova em *Admin → Clínicas*.
+3. A clínica configura o **recebimento**, cadastra **procedimentos** (preço de balcão, preço Facilit, vagas), **médicos**, **fotos do ambiente** e o **perfil**.
+4. **Pacientes** se cadastram e passam a ver os preços com desconto, compram, recebem o voucher e combinam o horário pelo chat do pedido.
+5. Depois do atendimento, o paciente **avalia** (4 critérios de qualidade) e a clínica pode **responder em público**.
+
+## 7. Problemas comuns
+
+| Sintoma | Solução |
+|---|---|
+| Página em branco ou erro 500 | Confira se o PHP é 8.3 e veja `facilit-app/storage/logs/php-error.log` e `app.log`. |
+| "Não foi possível conectar" no instalador | Confira nome do banco/usuário (na HostGator eles têm o prefixo do seu usuário, ex.: `joao_facilit`). |
+| Pagamento aprovado mas pedido parado | Veja *Admin → Avisos dos gateways*; confira a URL do webhook. O admin pode marcar como pago após conferir no painel do gateway. |
+| E-mails não chegam | Crie a conta do `mail_from` no cPanel e configure SPF/DKIM em *Email Deliverability*. |
+| Clínica perdeu o celular do 2FA | Admin → Usuários → *Zerar 2 etapas*. |

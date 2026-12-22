@@ -1,0 +1,5 @@
+/facilit-app/app/config.php
+/facilit-app/storage/instalado.lock
+/facilit-app/storage/*.sqlite
+/public_html/uploads/*
+!/public_html/uploads/.htaccess

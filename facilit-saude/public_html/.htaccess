@@ -1,0 +1,61 @@
+# Facilit Saúde — regras do Apache (HostGator / cPanel)
+Options -Indexes -MultiViews
+ServerSignature Off
+RewriteEngine On
+
+# 1) HTTPS obrigatório (deixe ativo depois de ligar o SSL grátis no cPanel)
+RewriteCond %{HTTPS} off
+RewriteCond %{HTTP:X-Forwarded-Proto} !https
+RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+# 2) Bloqueia arquivos ocultos e sensíveis (.env, .git, backups, banco, logs)
+RewriteRule (^|/)\.(?!well-known/) - [F,L]
+<FilesMatch "\.(sql|sqlite|log|bak|old|orig|swp|ini|env|sh|md|lock|json|yml|yaml|dist|phar|phtml|php\d?)$">
+  Require all denied
+</FilesMatch>
+# Só estes dois PHP podem ser executados
+<FilesMatch "^(index|install)\.php$">
+  Require all granted
+</FilesMatch>
+
+# 3) Bloqueia métodos HTTP estranhos e varreduras comuns
+RewriteCond %{REQUEST_METHOD} !^(GET|POST|HEAD)$
+RewriteRule ^ - [F,L]
+RewriteCond %{QUERY_STRING} (\<|%3C).*script.*(\>|%3E) [NC,OR]
+RewriteCond %{QUERY_STRING} (union.*select|concat\(|information_schema|sleep\(|benchmark\() [NC,OR]
+RewriteCond %{QUERY_STRING} (\.\./|\.\.%2f|etc/passwd|proc/self|base64_decode\() [NC]
+RewriteRule ^ - [F,L]
+RewriteRule ^(wp-admin|wp-login\.php|xmlrpc\.php|phpmyadmin|\.git|vendor/phpunit) - [F,L,NC]
+
+# 4) Todo o resto vai para o roteador
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ index.php [QSA,L]
+
+# 5) Cabeçalhos de segurança também para imagens/CSS/JS
+<IfModule mod_headers.c>
+  # "set" substitui o cabeçalho que o PHP já mandou (evita duplicar)
+  Header set X-Content-Type-Options "nosniff"
+  Header set X-Frame-Options "DENY"
+  Header set Referrer-Policy "strict-origin-when-cross-origin"
+  Header unset X-Powered-By
+</IfModule>
+
+# 6) Cache de arquivos estáticos (site mais rápido)
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType image/png "access plus 30 days"
+  ExpiresByType image/webp "access plus 30 days"
+  ExpiresByType image/jpeg "access plus 30 days"
+  ExpiresByType text/css "access plus 7 days"
+  ExpiresByType application/javascript "access plus 7 days"
+</IfModule>
+
+# 7) Limite de upload compatível com as fotos (6 MB por foto)
+<IfModule mod_php.c>
+  php_value upload_max_filesize 8M
+  php_value post_max_size 64M
+  php_flag expose_php Off
+  php_flag display_errors Off
+</IfModule>
