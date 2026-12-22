@@ -77,9 +77,29 @@ final class AsaasGateway extends PaymentGateway
     public function refund(array $order, array $clinic): bool
     {
         if (empty($order['gateway_payment_id'])) return false;
-        $this->call('POST', '/payments/' . $order['gateway_payment_id'] . '/refund', new stdClass());
-        return true;
+        $path = '/payments/' . $order['gateway_payment_id'];
+        try {
+            $p = $this->call('POST', $path . '/refund', new stdClass());
+        } catch (RuntimeException $e) {
+            // Oscilação do Asaas: confere se o estorno entrou antes de pedir de novo
+            $p = $this->call('GET', $path);
+            if (empty($p['refunds']) && ($p['status'] ?? '') !== 'REFUNDED') $p = $this->call('POST', $path . '/refund', new stdClass());
+        }
+        // Pela documentação, só está devolvido quando o estorno fica DONE. No Pix, o Asaas pode esperar o dono da
+        // conta autorizar por SMS ou Token App. Nesses casos o webhook PAYMENT_REFUNDED fecha o pedido depois.
+        $r = $p['refunds'] ?? [];
+        $st = $r ? (string)(end($r)['status'] ?? '') : (($p['status'] ?? '') === 'REFUNDED' ? 'DONE' : '');
+        if ($st === 'DONE') return true;
+        DB::update('orders', ['gateway_status' => str_starts_with($st, 'AWAITING') ? 'estorno_autorizar' : 'estorno_andamento'], 'id = :id', ['id' => $order['id']]);
+        return false;
     }
+
+    /** Carteiras da própria plataforma: o Asaas não aceita split para elas. */
+    public function ownWallets(): array
+    {
+        return array_column($this->call('GET', '/wallets')['data'] ?? [], 'id');
+    }
+
 
     public function void(array $order): void
     {

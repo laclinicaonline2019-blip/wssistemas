@@ -148,7 +148,7 @@ Não testado aqui (depende das suas contas): cobranças reais nos ambientes de t
 
 Feitos com o sistema rodando em PHP e MariaDB. O WhatsApp usou um servidor que imita o da Meta. O Asaas usou o **sandbox real**: cobrança, Pix, cartão de teste, cancelamento e estorno.
 
-**Ainda não testado:** o repasse do split dentro do Asaas (a conta de teste está com o split desligado; foram conferidos só o valor e a carteira que o sistema envia), o WhatsApp oficial da Meta e a hospedagem da HostGator. O servidor de testes não usa `.htaccess`.
+**Ainda não testado:** o WhatsApp oficial da Meta, a hospedagem da HostGator, o aviso automático (webhook) saindo do próprio Asaas e a devolução do Pix depois de autorizada. O servidor de testes não usa `.htaccess`.
 
 ## WhatsApp, orçamentos, comissão a receber, sorteio e segurança: 116/116
 
@@ -329,3 +329,20 @@ Feitos com o sistema rodando em PHP e MariaDB. O WhatsApp usou um servidor que i
 - [x] arquivo interno inacessível /.env
 - [x] arquivo interno inacessível /.git/config
 - [x] instalador travado depois de instalado
+
+## Split real no sandbox do Asaas, com duas contas
+
+Os avisos do Asaas foram reenviados pelo teste, com os dados reais de cada cobrança, porque o servidor de testes não é acessível pela internet.
+
+| Teste | Resultado |
+|---|---|
+| Cobrança de R$ 120 com split para a carteira da clínica | passou |
+| Boleto recebido: R$ 102,00 para a clínica (split DONE), R$ 18,00 de comissão, R$ 0,99 de tarifa, R$ 17,01 líquidos | passou, igual ao extrato |
+| Pix recebido, com repasse concluído | passou, igual ao extrato |
+| Cartão aprovado: tarifa de R$ 2,87, líquido de R$ 15,13, repasse agendado para o crédito do cartão | passou |
+| Cupom de desconto pago pela plataforma: clínica recebe R$ 102,00 e a comissão cai para R$ 6,00 | passou |
+| Estorno do cartão: cobrança REFUNDED e repasse CANCELLED | passou |
+| Estorno do Pix depois do repasse | pendente: o Asaas exige autorização por SMS ou Token |
+| Estorno de boleto | o Asaas não faz pela API: devolução manual |
+| Conciliação de 3 vendas (R$ 360 = R$ 306 clínica + R$ 54 comissão) com extrato, relatório e painel da clínica | passou |
+| Comissão menor que a tarifa, ou carteira inexistente | o Asaas recusa a cobrança; o administrador é avisado |

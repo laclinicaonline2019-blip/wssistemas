@@ -227,7 +227,14 @@ final class Orders
     /** Pedidos cancelados que foram pagos e ainda não tiveram o dinheiro devolvido. */
     public static function pendingRefunds(): array
     {
-        return DB::all("SELECT o.id, o.codigo, o.total, u.nome AS paciente FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status = 'cancelado' AND o.paid_at IS NOT NULL ORDER BY o.id");
+        return DB::all("SELECT o.id, o.codigo, o.total, o.gateway_status, u.nome AS paciente FROM orders o JOIN users u ON u.id = o.user_id WHERE o.status = 'cancelado' AND o.paid_at IS NOT NULL ORDER BY o.id");
+    }
+
+    /** Pedidos sem cobrança: o gateway recusou (carteira errada, split desligado, comissão menor que a tarifa). */
+    public static function withoutCharge(): array
+    {
+        return DB::all("SELECT o.id, o.codigo, o.total, c.nome AS clinica FROM orders o JOIN clinics c ON c.id = o.clinic_id
+            WHERE o.status = 'aguardando_pagamento' AND o.gateway IN ('asaas','mercadopago') AND o.gateway_payment_id IS NULL AND o.created_at < ? ORDER BY o.id DESC LIMIT 10", [date('Y-m-d H:i:s', time() - 60)]);
     }
 
     private static function releaseStock(int $orderId): void
@@ -308,7 +315,7 @@ final class Orders
         notify(null, (int)$o['clinic_id'], 'Pedido ' . $o['codigo'] . ' cancelado (' . $por . ').', 'painel/pedido/' . $o['id'], 'pedido');
         if ($pendente) {
             if (setting('contato_email')) Mailer::send((string)setting('contato_email'), 'Estorno manual: pedido ' . $o['codigo'],
-                'O pedido ' . $o['codigo'] . ' (' . money($o['total']) . ") foi cancelado, mas o gateway não fez o estorno automático.\nDevolva o valor pelo painel do gateway.\n\n" . url('admin/pedidos/' . $o['id']));
+                'O pedido ' . $o['codigo'] . ' (' . money($o['total']) . ") foi cancelado, mas a devolução ainda não saiu.\nEntre no painel do gateway e autorize ou faça o estorno.\n\n" . url('admin/pedidos/' . $o['id']));
             log_app('Cancelamento pago sem estorno automático — estornar manualmente no gateway', ['pedido' => $o['codigo']]);
         }
         return $novo;

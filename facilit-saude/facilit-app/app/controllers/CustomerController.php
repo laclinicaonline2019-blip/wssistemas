@@ -270,7 +270,7 @@ final class CustomerController
         }
         try {
             $st = Orders::cancel($o, (string)input('motivo', 'Cancelado pelo paciente'), 'paciente');
-            flash('ok', $st === 'estornado' ? 'Pedido cancelado. O estorno foi solicitado ao meio de pagamento.' : ($o['status'] === 'aguardando_pagamento' ? 'Pedido cancelado.' : 'Pedido cancelado. Este pagamento não tem estorno automático: a Facilit Saúde vai devolver o valor.'));
+            flash('ok', $st === 'estornado' ? 'Pedido cancelado. O estorno foi solicitado ao meio de pagamento.' : ($o['status'] === 'aguardando_pagamento' ? 'Pedido cancelado.' : 'Pedido cancelado. A Facilit Saúde ainda vai liberar a devolução do valor. Você recebe um aviso quando sair.'));
         } catch (RuntimeException $e) {
             flash('erro', $e->getMessage());
         }

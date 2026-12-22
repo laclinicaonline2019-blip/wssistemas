@@ -319,6 +319,13 @@ final class ClinicController
         if ($g === 'asaas' && input('asaas_wallet_id') !== null) {
             $w = trim((string)input('asaas_wallet_id'));
             if ($w !== '' && !preg_match('/^[0-9a-f-]{36}$/i', $w)) { flash('erro', 'O Wallet ID do Asaas tem o formato 00000000-0000-0000-0000-000000000000.'); redirect('painel/recebimento'); }
+            if ($w !== '' && $w !== $c['asaas_wallet_id']) {
+                try {
+                    if (in_array(strtolower($w), (new AsaasGateway())->ownWallets(), true)) { flash('erro', 'Esta é a carteira da Facilit Saúde. Informe o Wallet ID da conta Asaas da clínica.'); redirect('painel/recebimento'); }
+                } catch (RuntimeException $e) {
+                    log_app('Carteira Asaas não conferida', ['clinica' => $c['id'], 'erro' => $e->getMessage()]);
+                }
+            }
             $d['asaas_wallet_id'] = $w ?: null;
         }
         if ($g === 'cielo' && input('cielo_subordinate_id') !== null) {

@@ -73,7 +73,7 @@ Pagamento pelo site gera cupom sozinho quando o atendimento é confirmado. Termi
 
 > Sorteio ligado a compra ou pagamento precisa de **autorização prévia do Ministério da Fazenda** (Secretaria de Prêmios e Apostas, Lei 5.768/71). Confirme as regras com um advogado antes de divulgar. A regra de apuração autorizada pode ser diferente da que está aqui.
 
-**Asaas:** ligue *Integrações → Segurança → Habilitar Split* na conta da Facilit. O botão que cria a conta da clínica só funciona se a conta da Facilit for de **CNPJ**. Com conta de CPF, a clínica abre a conta dela e informa o Wallet ID. Boleto não tem estorno automático: o pedido aparece em vermelho na *Visão geral* até você devolver o valor.
+**Asaas:** ligue *Integrações → Segurança → Habilitar Split* na conta da Facilit. O botão que cria a conta da clínica só funciona se a conta da Facilit for de **CNPJ**. Com conta de CPF, a clínica abre a conta dela e informa o Wallet ID. A comissão precisa cobrir a tarifa do Asaas, senão ele recusa a cobrança (aparece em vermelho na *Visão geral*). No Pix, o Asaas pode pedir sua autorização por SMS ou Token para devolver. Boleto não tem estorno automático: o pedido aparece em vermelho na *Visão geral* até você devolver o valor.
 
 ## Atualizar uma instalação que já existe
 
