@@ -119,9 +119,7 @@ final class BillingController
         $sel = 'SELECT p.*, c.nome, c.telefone FROM prizes p JOIN contacts c ON c.id = p.contact_id ';
         view('admin/prizes', ['mes' => $mes, 'part' => Premiacao::participantes($mes), 'regras' => Premiacao::regras(), 'ganhadores' => DB::all($sel . 'WHERE p.mes = ? ORDER BY p.posicao', [$mes]),
             'hist' => DB::all($sel . 'WHERE p.mes <> ? ORDER BY p.mes DESC, p.posicao LIMIT 60', [$mes]),
-            'conferir' => DB::all("SELECT pc.*, r.codigo, r.status AS rstatus, r.valor_pago, r.closing_id, ct.nome AS cliente, c.nome AS clinica FROM payment_claims pc JOIN referrals r ON r.id = pc.referral_id
-                JOIN contacts ct ON ct.id = pc.contact_id JOIN clinics c ON c.id = r.clinic_id WHERE pc.status <> 'confirmado' AND r.status <> 'cancelado' ORDER BY pc.status, pc.id"),
-            'title' => 'Sorteio mensal'], 'panel');
+            'ativo' => Premiacao::ativo(), 'title' => 'Sorteio mensal'], 'panel');
     }
 
     public function prizesSave(): void
@@ -136,6 +134,16 @@ final class BillingController
                 set_setting('sorteio_premio', mb_substr((string)input('premio'), 0, 190));
                 set_setting('sorteio_autorizacao', mb_substr((string)input('autorizacao'), 0, 60));
                 flash('ok', 'Regras salvas. Valem para os próximos cupons.');
+            } elseif ($acao === 'ligar') {
+                if (Premiacao::ativo()) throw new RuntimeException('O sorteio já está ligado.');
+                if (Premiacao::regras()['premio'] === '') throw new RuntimeException('Preencha o prêmio do mês e salve as regras antes de ligar.');
+                if (input('autorizado') !== '1') throw new RuntimeException('Confirme que a autorização do sorteio está resolvida.');
+                set_setting('sorteio_ativado_em', now());
+                set_setting('sorteio_ativo', '1');
+                flash('ok', 'Sorteio ligado. Os atendimentos registrados a partir de agora geram cupons.');
+            } elseif ($acao === 'desligar') {
+                set_setting('sorteio_ativo', '0');
+                flash('ok', 'Sorteio desligado. Os cupons que já saíram continuam valendo.');
             } elseif ($acao === 'sortear') {
                 $n = Premiacao::draw($mes, (string)input('loteria'));
                 flash('ok', $n === 1 ? 'Sorteio feito: 1 ganhador.' : "Sorteio feito: $n ganhadores.");
@@ -146,7 +154,7 @@ final class BillingController
                 $c = DB::one('SELECT * FROM payment_claims WHERE id = ?', [(int)input('id')]);
                 if (!$c) abort(404);
                 if (input('usar') === 'clinica') {
-                    // Vale o valor da clínica: ajusta o informado e emite os cupons
+                    // Vale o valor da clínica: ajusta o informado
                     $r = Referrals::find((int)$c['referral_id']);
                     if ($r['status'] !== 'atendido') throw new RuntimeException('A clínica ainda não registrou este atendimento.');
                     Premiacao::claim($r, (float)$r['valor_pago'], 'admin');
@@ -156,12 +164,12 @@ final class BillingController
                     if ($r['status'] === 'atendido') Referrals::fixValue($r, (float)$c['valor']);
                     else Referrals::attend($r, (float)$c['valor']);
                 }
-                flash('ok', 'Valor conferido e cupons emitidos.');
+                flash('ok', 'Valor conferido.');
             }
             Security::audit('sorteio.' . mb_substr($acao, 0, 20), null, null, ['mes' => $mes, 'id' => input('id'), 'usar' => input('usar')]);
         } catch (RuntimeException $e) {
             flash('erro', $e->getMessage());
         }
-        redirect('admin/premiacao?mes=' . $mes);
+        redirect($acao === 'conferir' ? 'admin/encaminhamentos' : 'admin/premiacao?mes=' . $mes);
     }
 }

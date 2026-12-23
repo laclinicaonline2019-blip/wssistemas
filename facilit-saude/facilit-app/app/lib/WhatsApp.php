@@ -194,7 +194,7 @@ final class WhatsApp
         }
         try {
             $st = Premiacao::claim($r, $valor, 'whatsapp');
-            if ($st !== 'confirmado') self::send($from, 'Anotado: ' . money($valor) . ' em ' . $r['clinica'] . '. Assim que a clínica confirmar, seus cupons do sorteio são enviados.', $refs + ['referral_id' => $r['id']]);
+            if ($st !== 'confirmado') self::send($from, 'Anotado: ' . money($valor) . ' em ' . $r['clinica'] . '. Vamos conferir com a clínica' . (Premiacao::ativo() ? ' e enviar seus cupons do sorteio.' : '. Obrigado por avisar!'), $refs + ['referral_id' => $r['id']]);
         } catch (RuntimeException $e) {
             self::send($from, $r['codigo'] . ': ' . $e->getMessage(), $refs);
         }

@@ -65,11 +65,11 @@ Sobre o dinheiro "cair na hora": o split é feito no momento em que o pagamento 
 
 **Pago pelo site:** a comissão já sai no split. **Pago na clínica:** a clínica registra o valor e a comissão entra em *Receber das clínicas*. O fechamento é semanal, quinzenal ou mensal, conforme a clínica (*Clínicas → clínica*), e sai sozinho. Ali você dá baixa total ou parcial. Venceu sem baixa, a clínica fica inadimplente e não recebe clientes novos. Passado o prazo de *Suspender após*, sai da vitrine. Quando quita, volta sozinha.
 
-**Sorteio mensal.** O cliente informa quanto pagou (`paguei 250,00 na clínica`, ou na página do orçamento). O sistema compara com o valor que a clínica registrou:
-- valores iguais: saem os cupons numerados, 1 a cada R$ 100 (você muda em *Sorteio mensal*);
-- valores diferentes: nenhum cupom sai e o caso aparece para você decidir. Isso também mostra clínica que registra valor menor para pagar menos comissão.
+**Conferência do valor.** O cliente informa quanto pagou (`paguei 250,00 na clínica`, ou na página do orçamento) e o sistema compara com o valor que a clínica registrou. Se for diferente, o caso aparece em *Clientes nas clínicas* para você decidir. Isso mostra clínica que registra valor menor para pagar menos comissão. Funciona com ou sem sorteio.
 
-Pagamento pelo site gera cupom sozinho quando o atendimento é confirmado. Terminado o mês, digite o número do 1º prêmio da Loteria Federal. O sistema divide esse número pela quantidade de cupons válidos, e o resto da conta é a posição do cupom ganhador na lista, começando em zero. *Baixar cupons* dá a lista para qualquer pessoa conferir.
+**Sorteio mensal (opcional, vem desligado).** Enquanto estiver desligado, nenhum cupom sai e o cliente não vê nada sobre sorteio. Para lançar: *Admin → Sorteio (desligado)*, preencha o prêmio, salve as regras e clique em *Ligar sorteio*. Só concorrem atendimentos registrados depois de ligar. Desligar para os cupons novos, mas os que já saíram continuam valendo e o sorteio daquele mês ainda pode ser feito.
+
+Com o sorteio ligado, cada valor confirmado gera cupons numerados, 1 a cada R$ 100 (você muda na mesma tela). Pagamento pelo site gera cupom sozinho quando o atendimento é confirmado. Terminado o mês, digite o número do 1º prêmio da Loteria Federal. O sistema divide esse número pela quantidade de cupons válidos, e o resto da conta é a posição do cupom ganhador na lista, começando em zero. *Baixar cupons* dá a lista para qualquer pessoa conferir.
 
 > Sorteio ligado a compra ou pagamento precisa de **autorização prévia do Ministério da Fazenda** (Secretaria de Prêmios e Apostas, Lei 5.768/71). Confirme as regras com um advogado antes de divulgar. A regra de apuração autorizada pode ser diferente da que está aqui.
 

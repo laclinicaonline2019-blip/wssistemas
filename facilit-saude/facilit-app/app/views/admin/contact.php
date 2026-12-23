@@ -22,11 +22,11 @@
       <div class="campo"><label for="obs">Observação interna</label><textarea id="obs" name="observacao"><?= e($c['observacao']) ?></textarea></div>
       <p class="small muted">Autorização de uso dos dados: <?= $c['consentimento_em'] ? date_br($c['consentimento_em']) : 'não registrada' ?></p>
       <button class="btn btn-linha">Salvar</button></form>
-    <div class="caixa"><h3>Pagamento e cupons</h3>
-      <?php $pg = array_filter($refs, fn($r) => $r['clinic_id'] && !$r['order_id'] && in_array($r['status'], ['enviado', 'respondido', 'aceito', 'atendido'], true)); if ($pg): ?><p class="small muted">O cliente mandou quanto pagou? Registre aqui para conferir com a clínica e gerar os cupons.</p>
+    <div class="caixa"><h3>Pagamento informado</h3>
+      <?php $pg = array_filter($refs, fn($r) => $r['clinic_id'] && !$r['order_id'] && in_array($r['status'], ['enviado', 'respondido', 'aceito', 'atendido'], true)); if ($pg): ?><p class="small muted">O cliente mandou quanto pagou? Registre aqui para conferir com o valor da clínica.</p>
       <form method="post" action="<?= url('admin/whatsapp/' . $c['id']) ?>"><?= csrf_field() ?><div class="grid-2"><div class="campo"><label for="rid">Atendimento</label><select id="rid" name="referral_id"><?php foreach ($pg as $r): ?><option value="<?= (int)$r['id'] ?>"><?= e($r['codigo'] . ', ' . $r['clinica']) ?></option><?php endforeach; ?></select></div><div class="campo"><label for="vlp">Valor informado (R$)</label><input id="vlp" name="valor" inputmode="decimal" required></div></div><button class="btn btn-linha" name="acao" value="pagou">Registrar pagamento informado</button></form><?php endif; ?>
       <?php foreach ($cupons as $k): ?><div class="resumo-linha"><span>Sorteio de <?= e(date('m/Y', strtotime($k['mes'] . '-01'))) ?></span><strong><?= (int)$k['n'] ?> cupo<?= (int)$k['n'] === 1 ? 'm' : 'ns' ?></strong></div><?php endforeach; ?>
-      <?php if (!$cupons): ?><p class="muted" style="margin:10px 0 0">Nenhum cupom ainda.</p><?php endif; ?></div>
+      <?php if (!$cupons && Premiacao::ativo()): ?><p class="muted" style="margin:10px 0 0">Nenhum cupom ainda.</p><?php endif; ?></div>
     <div class="caixa"><h3>Indicações</h3><p>Código para indicar amigos: <strong><?= e($c['codigo']) ?></strong><?= $c['padrinho'] ? '<br>Indicado por ' . e($c['padrinho']) : '' ?></p>
       <?php foreach ($indicados as $i): ?><div class="resumo-linha"><a href="<?= url('admin/whatsapp/' . $i['id']) ?>"><?= e($i['nome']) ?></a><span class="small muted"><?= date_br($i['created_at'], false) ?></span></div><?php endforeach; ?></div>
   </div>

@@ -103,7 +103,7 @@ final class QuoteController
         redirect('pagamento/' . $o['codigo']); // a página de pagamento gera a cobrança
     }
 
-    /** O cliente informa quanto pagou na clínica, para receber os cupons do sorteio. */
+    /** O cliente informa quanto pagou na clínica, para conferir com a clínica (e receber os cupons, se houver sorteio). */
     public function paid(string $grupo): void
     {
         Security::throttle('orcamento-pagou', 10, 3600, 900);
@@ -112,7 +112,7 @@ final class QuoteController
         if (!$r) abort(404);
         try {
             $st = Premiacao::claim($r, parse_money(input('valor')), 'link');
-            flash('ok', $st === 'confirmado' ? 'Pagamento confirmado. Seus cupons estão abaixo.' : 'Recebido! Os cupons aparecem aqui quando a clínica confirmar o valor.');
+            flash('ok', $st === 'confirmado' ? 'Pagamento confirmado. Obrigado!' : 'Recebido! Avisaremos quando a clínica confirmar o valor.');
         } catch (RuntimeException $e) {
             flash('erro', $e->getMessage());
         }

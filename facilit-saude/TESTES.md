@@ -378,3 +378,24 @@ Os avisos do Asaas foram reenviados pelo teste, com os dados reais de cada cobra
 - [x] conferir só esse pedido não esconde o pagamento repetido
 - [x] rotina diária (cron) funciona
 - [x] versão anterior (já entregue) atualiza e abre a Conciliação
+
+## Sorteio opcional, desligado de fábrica: 16/16
+
+- [x] sorteio vem desligado de fábrica
+- [x] páginas do cliente não falam de sorteio, cupom ou indicação
+- [x] cliente informa o valor: confirma sem cupom
+- [x] valor diferente continua aparecendo para conferir
+- [x] acerto corrige a comissão, sem cupom, e volta para a mesma tela
+- [x] não liga sem prêmio cadastrado
+- [x] não liga sem confirmar a autorização
+- [x] clínica não consegue ligar
+- [x] cliente não consegue ligar
+- [x] administrador liga
+- [x] atendimento anterior não ganha cupom depois de ligar
+- [x] ligado: 2 cupons e aviso
+- [x] ligado: página mostra cupons e indicação
+- [x] desligar para os cupons novos e mantém os antigos
+- [x] cupons já entregues ainda podem ser sorteados
+- [x] telas abrem
+
+Depois da mudança, as baterias principal (116/116), Asaas (39/39), segurança (16/16) e atualização (1/1) foram repetidas.

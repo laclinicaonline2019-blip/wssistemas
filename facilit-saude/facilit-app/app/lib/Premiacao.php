@@ -2,7 +2,8 @@
 declare(strict_types=1);
 
 /**
- * Sorteio mensal com cupons.
+ * Sorteio mensal com cupons. É opcional: vem desligado e o administrador liga em Admin → Sorteio.
+ * Desligado, o valor que o cliente informa continua sendo conferido com o da clínica, mas não sai cupom.
  *  - Pago na clínica: o cliente informa quanto pagou (WhatsApp ou página do orçamento). Os cupons só
  *    saem quando o valor bate com o registrado pela clínica; se não bater, vai para o administrador.
  *  - Pago pelo site: o valor já é conhecido, os cupons saem quando o atendimento é confirmado.
@@ -15,6 +16,17 @@ final class Premiacao
         return ['valor' => max(1, (float)setting('sorteio_valor_cupom', 100)), 'indicacao' => max(0, (int)setting('sorteio_cupons_indicacao', 1)),
             'ganhadores' => max(1, min(10, (int)setting('sorteio_ganhadores', 1))), 'premio' => (string)setting('sorteio_premio', ''),
             'autorizacao' => (string)setting('sorteio_autorizacao', '')];
+    }
+
+    public static function ativo(): bool
+    {
+        return setting('sorteio_ativo', '0') === '1';
+    }
+
+    /** Só concorre atendimento registrado com o sorteio ligado; os anteriores não entram depois. */
+    private static function participa(array $r): bool
+    {
+        return self::ativo() && (string)$r['done_at'] >= (string)setting('sorteio_ativado_em', '');
     }
 
     public static function mes(?string $m): string
@@ -39,12 +51,12 @@ final class Premiacao
     public static function claim(array $r, float $valor, string $via): string
     {
         if ($valor <= 0 || $valor > 500000) throw new RuntimeException('Informe o valor que você pagou. Ex.: 150,00.');
-        if ($r['order_id']) throw new RuntimeException('Este atendimento foi pago pelo site. Os cupons saem sozinhos quando ele for confirmado.');
+        if ($r['order_id']) throw new RuntimeException('Este atendimento foi pago pelo site, então o valor já está registrado.');
         if (!$r['clinic_id'] || !in_array($r['status'], ['enviado', 'respondido', 'aceito', 'atendido'], true)) throw new RuntimeException('Este orçamento não está ativo.');
         DB::tx(function () use ($r, $valor, $via) {
             self::lock();
             $c = DB::one('SELECT * FROM payment_claims WHERE referral_id = ?', [$r['id']]);
-            if ($c && $c['status'] === 'confirmado') throw new RuntimeException('Este pagamento já foi confirmado e os cupons já saíram.');
+            if ($c && $c['status'] === 'confirmado') throw new RuntimeException('Este pagamento já foi confirmado.');
             if ($c) DB::update('payment_claims', ['valor' => $valor, 'via' => $via, 'status' => 'pendente'], 'id = :id', ['id' => $c['id']]);
             else DB::insert('payment_claims', ['contact_id' => $r['contact_id'], 'referral_id' => $r['id'], 'valor' => $valor, 'via' => $via, 'created_at' => now()]);
         });
@@ -58,8 +70,8 @@ final class Premiacao
     /** Compara o que o cliente disse com o que a clínica registrou e emite (ou refaz) os cupons. */
     public static function check(int $referralId): void
     {
-        $baixo = false;
-        $novos = DB::tx(function () use ($referralId, &$baixo) {
+        $confirmou = false;
+        $novos = DB::tx(function () use ($referralId, &$confirmou) {
             self::lock();
             $r = Referrals::find($referralId);
             if (!$r || $r['status'] !== 'atendido') return [];
@@ -69,14 +81,16 @@ final class Premiacao
                 $bate = abs((float)$c['valor'] - (float)$r['valor_pago']) < 0.005;
                 DB::update('payment_claims', ['status' => $bate ? 'confirmado' : 'divergente', 'conferido_em' => now()], 'id = :id', ['id' => $c['id']]);
                 if (!$bate) { self::revoke($referralId); return []; }
-                $baixo = $c['status'] !== 'confirmado' && (float)$r['valor_pago'] < self::regras()['valor'];
+                $confirmou = $c['status'] !== 'confirmado';
             }
             return self::issue($r);
         });
-        if (!$novos && !$baixo) return;
+        if (!$novos && !$confirmou) return;
         $r = Referrals::find($referralId);
         if (!$novos) {
-            WhatsApp::send($r['cliente_telefone'], 'Pagamento de ' . money($r['valor_pago']) . ' confirmado! Os cupons do sorteio são para atendimentos a partir de ' . money(self::regras()['valor']) . '.',
+            $baixo = self::participa($r) && (float)$r['valor_pago'] < self::regras()['valor'];
+            WhatsApp::send($r['cliente_telefone'], 'Pagamento de ' . money($r['valor_pago']) . ' confirmado! '
+                . ($baixo ? 'Os cupons do sorteio são para atendimentos a partir de ' . money(self::regras()['valor']) . '.' : 'Obrigado por usar a Facilit Saúde.'),
                 ['contact_id' => $r['contact_id'], 'referral_id' => $r['id']]);
             return;
         }
@@ -91,6 +105,7 @@ final class Premiacao
         $qtd = (int)floor(((float)$r['valor_pago'] + 0.0001) / $g['valor']);
         $tem = DB::all("SELECT id FROM raffle_coupons WHERE referral_id = ? AND origem = 'pagamento' AND cancelado_em IS NULL ORDER BY id", [$r['id']]);
         foreach (array_slice($tem, $qtd) as $x) DB::run('UPDATE raffle_coupons SET cancelado_em = ? WHERE id = ?', [now(), $x['id']]);
+        if (!self::participa($r)) return [];
         $novos = self::add((int)$r['contact_id'], (int)$r['id'], 'pagamento', $qtd - count($tem));
         // Quem indicou ganha uma vez só, no primeiro atendimento confirmado da pessoa indicada
         $pad = (int)DB::value('SELECT indicado_por FROM contacts WHERE id = ?', [$r['contact_id']]);

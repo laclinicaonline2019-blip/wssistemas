@@ -9,7 +9,7 @@
     <h2>3. Cancelamentos e reembolsos</h2>
     <p>O paciente pode cancelar pedidos ainda não agendados. Pedidos recusados ou cancelados pela clínica são estornados no mesmo meio de pagamento, conforme os prazos do gateway e da operadora do cartão.</p>
     <h2>4. Dados pessoais (LGPD)</h2>
-    <p>Coletamos nome, e-mail, CPF, telefone e bairro para criar a conta, emitir a cobrança e permitir que a clínica entre em contato sobre o atendimento contratado. Não coletamos nem armazenamos resultados de exames ou prontuários. Quando você pede um orçamento (pelo site ou pelo WhatsApp), enviamos seu nome, telefone, bairro e o procedimento procurado às clínicas parceiras que vão responder. Também usamos esses dados para emitir os cupons do sorteio mensal. O titular pode pedir acesso, correção ou exclusão dos dados pelos canais de contato.</p>
+    <p>Coletamos nome, e-mail, CPF, telefone e bairro para criar a conta, emitir a cobrança e permitir que a clínica entre em contato sobre o atendimento contratado. Não coletamos nem armazenamos resultados de exames ou prontuários. Quando você pede um orçamento (pelo site ou pelo WhatsApp), enviamos seu nome, telefone, bairro e o procedimento procurado às clínicas parceiras que vão responder.<?= Premiacao::ativo() ? ' Também usamos esses dados para emitir os cupons do sorteio mensal.' : '' ?> O titular pode pedir acesso, correção ou exclusão dos dados pelos canais de contato.</p>
     <h2>5. Clínicas associadas</h2>
     <p>As clínicas declaram possuir alvarás, registros nos conselhos profissionais e responsável técnico, e se comprometem a cumprir os preços e as vagas anunciadas.</p>
   </div>

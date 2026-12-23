@@ -98,7 +98,7 @@ final class LeadController
                     $r = DB::one(Referrals::SELECT . ' WHERE r.id = ? AND r.contact_id = ?', [(int)input('referral_id'), $c['id']]);
                     if (!$r) throw new RuntimeException('Escolha o atendimento.');
                     $st = Premiacao::claim($r, parse_money(input('valor')), 'admin');
-                    flash($st === 'divergente' ? 'warn' : 'ok', ['confirmado' => 'Valor confere com a clínica. Cupons emitidos.', 'divergente' => 'O valor é diferente do registrado pela clínica. Confira em Sorteio mensal.'][$st] ?? 'Anotado. Os cupons saem quando a clínica confirmar.');
+                    flash($st === 'divergente' ? 'warn' : 'ok', ['confirmado' => 'Valor confere com a clínica.', 'divergente' => 'O valor é diferente do registrado pela clínica. Confira em Clientes nas clínicas.'][$st] ?? 'Anotado. Falta a clínica registrar o atendimento.');
                     break;
                 case 'dados':
                     if (mb_strlen((string)input('nome')) < 2) throw new RuntimeException('Informe o nome do cliente.');
@@ -135,6 +135,8 @@ final class LeadController
         $parados = DB::all(Referrals::SELECT . " WHERE (r.status = 'enviado' AND r.sent_at < ?) OR (r.status = 'aceito' AND r.forma = 'clinica' AND r.accepted_at < ?) ORDER BY r.id LIMIT 50",
             [date('Y-m-d H:i:s', strtotime('-1 day')), date('Y-m-d H:i:s', strtotime('-7 days'))]);
         view('admin/referrals', ['p' => $per, 'st' => $st, 'cid' => $cid, 'list' => $list, 'porClinica' => $porClinica, 'parados' => $parados,
+            'conferir' => DB::all("SELECT pc.*, r.codigo, r.valor_pago, r.closing_id, ct.nome AS cliente, c.nome AS clinica FROM payment_claims pc JOIN referrals r ON r.id = pc.referral_id
+                JOIN contacts ct ON ct.id = pc.contact_id JOIN clinics c ON c.id = r.clinic_id WHERE pc.status <> 'confirmado' AND r.status <> 'cancelado' ORDER BY pc.status, pc.id"),
             'clinicas' => DB::all('SELECT id, nome FROM clinics ORDER BY nome'), 'title' => 'Clientes nas clínicas'], 'panel');
     }
 
