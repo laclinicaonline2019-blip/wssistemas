@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Http;
  * resposta com tool_calls → mensagens {role: tool, tool_call_id, content}. O modelo é escolhido
  * pela clínica (sem padrão fixo — os nomes de modelo da OpenAI mudam com frequência).
  */
-class OpenAiProvider implements LlmProvider
+class OpenAiProvider implements ContentWriter, LlmProvider
 {
     public const MAX_STEPS = 8;
 
@@ -73,6 +73,51 @@ class OpenAiProvider implements LlmProvider
         }
 
         return new AgentResult('', 'max_steps');
+    }
+
+    /** Texto longo pela Responses API (POST {base}/responses), com a ferramenta web_search quando pedida. */
+    public function compose(AiConfig $config, string $system, string $prompt, int $webSearches, callable $onRequest): array
+    {
+        $key = $config->apiKey();
+        $model = $config->modelName();
+        if (! $key || ! $model) {
+            throw new AiProviderException('Chave da API da OpenAI ou modelo não configurados.');
+        }
+        $started = microtime(true);
+        try {
+            $r = Http::withToken($key)->acceptJson()->asJson()->timeout(280)
+                ->post(rtrim((string) config('services.openai.base_url'), '/').'/responses', [
+                    'model' => $model, 'instructions' => $system, 'input' => $prompt, 'max_output_tokens' => 16000, 'store' => false,
+                ] + ($webSearches > 0 ? ['tools' => [['type' => 'web_search']]] : []));
+        } catch (ConnectionException $e) {
+            $onRequest(['provider' => 'openai', 'model' => $model, 'latency_ms' => (int) ((microtime(true) - $started) * 1000), 'error' => 'conexão']);
+            throw new AiProviderException('Sem conexão com a API da OpenAI.', 0, $e);
+        }
+
+        $error = $r->successful() ? null : (string) ($r->json('error.message') ?? 'HTTP '.$r->status());
+        $onRequest(['provider' => 'openai', 'model' => (string) $r->json('model', $model), 'input_tokens' => (int) $r->json('usage.input_tokens'), 'output_tokens' => (int) $r->json('usage.output_tokens'),
+            'stop_reason' => mb_substr((string) $r->json('status'), 0, 40), 'latency_ms' => (int) ((microtime(true) - $started) * 1000), 'error' => $error ? mb_substr($error, 0, 500) : null]);
+        if ($error) {
+            throw new AiProviderException('OpenAI recusou a chamada: '.mb_substr($error, 0, 200));
+        }
+
+        $text = '';
+        $sources = [];
+        foreach ($r->json('output') ?? [] as $item) {
+            foreach (($item['type'] ?? '') === 'message' ? ($item['content'] ?? []) : [] as $part) {
+                $text .= ($part['type'] ?? '') === 'output_text' ? $part['text'] : '';
+                foreach ($part['annotations'] ?? [] as $a) {
+                    if (($a['type'] ?? '') === 'url_citation' && preg_match('#^https?://#i', (string) ($a['url'] ?? ''))) {
+                        $sources[$a['url']] = ['url' => $a['url'], 'title' => mb_substr((string) (($a['title'] ?? '') ?: $a['url']), 0, 200)];
+                    }
+                }
+            }
+        }
+        if ($r->json('status') !== 'completed' || trim($text) === '') {
+            throw new AiProviderException('A IA não concluiu o texto.');
+        }
+
+        return ['text' => trim($text), 'sources' => array_slice(array_values($sources), 0, 20)];
     }
 
     /** Imagem (image_url em data URL) ou PDF (file) + response_format json_schema estrito. */

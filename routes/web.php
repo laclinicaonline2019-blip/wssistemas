@@ -28,6 +28,8 @@ use App\Modules\Identity\Http\Controllers\Web\UserWebController;
 use App\Modules\Insurance\Http\Controllers\Web\BatchWebController;
 use App\Modules\Insurance\Http\Controllers\Web\GuideWebController;
 use App\Modules\Insurance\Http\Controllers\Web\InsurerWebController;
+use App\Modules\Marketing\Http\Controllers\MarketingWebController;
+use App\Modules\Marketing\Services\MarketingAgents;
 use App\Modules\Messaging\Http\Controllers\ChannelWebController;
 use App\Modules\Messaging\Http\Controllers\InboxWebController;
 use App\Modules\Messaging\Http\Controllers\NotificationWebController;
@@ -425,6 +427,33 @@ Route::middleware(['auth', 'tenant', '2fa.enrolled'])->group(function () {
         Route::get('atendimento-ia', [AiConfigWebController::class, 'index'])->name('ai.settings');
         Route::put('atendimento-ia', [AiConfigWebController::class, 'save'])->name('ai.save');
         Route::post('atendimento-ia/testar', [AiConfigWebController::class, 'test'])->middleware('throttle:6,1')->name('ai.test');
+    });
+    // Fase 21 — marketing com agentes de IA (por empresa, com aprovação)
+    Route::prefix('marketing')->name('marketing.')->controller(MarketingWebController::class)->group(function () {
+        Route::middleware('permission:marketing.visualizar')->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('campanhas/{campaign}', 'show')->name('show');
+            Route::get('campanhas/{campaign}/fotos/{image}', 'image')->name('images.show');
+            Route::get('campanhas/{campaign}/material', 'export')->name('export');
+        });
+        Route::middleware('permission:marketing.gerenciar')->group(function () {
+            Route::get('perfil', 'profile')->name('profile');
+            Route::put('perfil', 'saveProfile')->name('profile.save');
+            Route::post('campanhas', 'store')->middleware('throttle:10,1')->name('store');
+            Route::post('campanhas/{campaign}/continuar', 'retry')->middleware('throttle:10,1')->name('retry');
+            Route::post('campanhas/{campaign}/ajuste', 'change')->middleware('throttle:10,1')->name('change');
+            Route::put('campanhas/{campaign}/conteudo/{agent}', 'edit')->whereIn('agent', MarketingAgents::PIPELINE)->name('edit');
+            Route::post('campanhas/{campaign}/fotos', 'storeImage')->name('images.store');
+            Route::delete('campanhas/{campaign}/fotos/{image}', 'destroyImage')->name('images.destroy');
+            Route::post('campanhas/{campaign}/narracao/{scene}', 'narration')->whereNumber('scene')->middleware('throttle:60,1')->name('narration');
+            Route::post('campanhas/{campaign}/divulgada', 'publish')->name('publish');
+            Route::post('campanhas/{campaign}/resultados', 'storeResult')->name('results.store');
+            Route::post('campanhas/{campaign}/analisar', 'analyze')->middleware('throttle:10,1')->name('analyze');
+        });
+        Route::middleware('permission:marketing.aprovar')->group(function () {
+            Route::post('campanhas/{campaign}/aprovar', 'approve')->name('approve');
+            Route::post('campanhas/{campaign}/reprovar', 'reject')->name('reject');
+        });
     });
     Route::get('notificacoes', [NotificationWebController::class, 'index'])->name('notifications.index');
     Route::get('notificacoes/{notification}', [NotificationWebController::class, 'open'])->name('notifications.open');

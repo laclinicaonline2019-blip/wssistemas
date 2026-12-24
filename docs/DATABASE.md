@@ -229,3 +229,12 @@ php artisan aivexa:permissions:sync --roles   # após alterar o catálogo
 ```
 
 Migrations nunca são editadas depois de publicadas em produção — sempre uma nova migration.
+
+### Fase 21 — marketing
+
+| Tabela | Descrição | Integridade |
+|---|---|---|
+| `marketing_profiles` | Contexto de marketing da empresa | `UNIQUE(company_id)` |
+| `marketing_campaigns` | Campanha, situação, decisão e `approved_hash` | CHECK de situação; aprovada/divulgada exige hash e aprovador |
+| `marketing_steps` | Entrega de cada agente, fontes, ajuste pedido, erro | `UNIQUE(campaign_id, agent)`; FK composta |
+| `marketing_images`, `marketing_results` | Fotos do vídeo (disco privado) e números por período | FK composta |

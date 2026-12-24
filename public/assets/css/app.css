@@ -398,3 +398,13 @@ body.portal { background: var(--bg); }
 .plan-card.is-current { border-color: var(--primary); background: var(--primary-soft); }
 .plan-card h3 { margin: 0; }
 .text-info { color: var(--info); }
+
+/* Marketing (Fase 21) */
+.video-layout { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; }
+.video-canvas { width: 270px; max-width: 100%; height: auto; border-radius: 12px; background: #070d18; }
+.video-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.ai-text { overflow-x: auto; overflow-wrap: anywhere; }
+.ai-text table { border-collapse: collapse; margin: 12px 0; }
+.ai-text th, .ai-text td { border: 1px solid var(--border, #8884); padding: 6px 10px; text-align: left; vertical-align: top; overflow-wrap: normal; }
+.plain-fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.plain-fieldset legend { font-weight: 600; padding: 0; margin-bottom: 4px; }

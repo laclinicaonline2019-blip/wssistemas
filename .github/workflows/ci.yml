@@ -95,9 +95,11 @@ jobs:
           php artisan config:cache && php artisan route:cache && php artisan view:cache
       - name: Servidor
         run: PHP_CLI_SERVER_WORKERS=8 nohup php artisan serve --port=8080 > serve.log 2>&1 &
+      - name: Fila (agentes de marketing, mensagens)
+        run: nohup php artisan queue:work --sleep=1 > queue.log 2>&1 &
       - name: Navegador
         run: npm i --no-save playwright@1 && npx playwright install --with-deps chromium
-      - name: Cenários ponta a ponta (recepção, médico, financeiro, WhatsApp+IA, portal, gestão)
+      - name: Cenários ponta a ponta (recepção, médico, financeiro, WhatsApp+IA, portal, gestão, marketing)
         run: RECORD=e2e-videos node tests/e2e/run.mjs
       - name: Carga (referência)
         run: N=40 C=8 node tests/load/load.mjs

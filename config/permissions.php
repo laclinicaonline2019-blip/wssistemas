@@ -234,6 +234,15 @@ return [
             ],
         ],
 
+        'marketing' => [
+            'label' => 'Marketing',
+            'permissions' => [
+                'marketing.visualizar' => 'Visualizar campanhas de marketing',
+                'marketing.gerenciar' => 'Criar campanhas, acionar os agentes de IA e editar o conteúdo',
+                'marketing.aprovar' => 'Aprovar ou reprovar a divulgação de campanhas',
+            ],
+        ],
+
         'impressao' => [
             'label' => 'Impressão',
             'permissions' => [
@@ -286,6 +295,7 @@ return [
                 'pagamento.visualizar', 'pagamento.cobrar', 'convenio.autorizar', 'documento.anexar',
                 'receita.imprimir', 'atestado.imprimir', 'ia.conversas',
                 'relatorio.operacional', 'relatorio.financeiro', 'impressao.configurar',
+                'marketing.visualizar', 'marketing.gerenciar',
             ],
         ],
         'medico' => [
