@@ -10,7 +10,7 @@ São duas partes, feitas uma logo depois da outra. Guarde as duas no seu computa
 
 ## 2. Banco de dados
 
-1. O nome do banco está em `facilit-app/app/config.php`, na linha `name` do bloco `db`.
+1. O nome do banco está em `facilit-app/app/config.php`, na linha `database`.
 2. cPanel → **phpMyAdmin** → clique nesse banco → **Exportar** → *Rápido* → *SQL* → **Exportar**.
 3. Guarde o arquivo `.sql` junto do zip.
 
