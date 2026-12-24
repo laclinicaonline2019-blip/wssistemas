@@ -22,11 +22,11 @@ final class CustomerController
         $u = Auth::user();
         if ($u && $u['role'] !== 'cliente') abort(403, 'A sacola é só para contas de paciente.');
         $cart = Cart::get();
-        $lines = Orders::loadLines($cart['items']);
+        $lines = Cart::lines();
         $clinic = $cart['clinic_id'] ? DB::one('SELECT * FROM clinics WHERE id = ?', [$cart['clinic_id']]) : null;
         $q = ($clinic && $lines && $u) ? Orders::quote($clinic, $lines, $cart['cupom'], (int)$u['id']) : null;
         if ($q && $q['coupon_error']) { flash('warn', $q['coupon_error']); Cart::setCoupon(null); }
-        view('customer/cart', ['lines' => $lines, 'clinic' => $clinic, 'q' => $q, 'cart' => $cart, 'title' => 'Sacola']);
+        view('customer/cart', ['lines' => $lines, 'clinic' => $clinic ? Contatos::publica($clinic) : null, 'q' => $q, 'cart' => $cart, 'title' => 'Sacola']);
     }
 
     public function cartAdd(): void
@@ -35,8 +35,11 @@ final class CustomerController
         $o = Catalog::offer((int)input('offer_id'));
         if (!$o) { flash('erro', 'Esta oferta não está mais disponível.'); back(); }
         if ($o['estoque'] !== null && (int)$o['estoque'] < 1) { flash('erro', 'Acabaram as vagas desta oferta.'); back(); }
-        if (!Cart::add($o, 1, (bool)input('substituir'))) {
+        $camp = (int)input('campanha') ?: null;
+        if ($camp && !Campanhas::condicao($camp, (int)$o['id'])) { flash('erro', 'Esta condição da campanha acabou. Veja o preço normal do procedimento.'); redirect('oferta/' . $o['id'] . '-' . $o['slug']); }
+        if (!Cart::add($o, 1, (bool)input('substituir'), $camp)) {
             $_SESSION['pendente_sacola'] = (int)$o['id'];
+            $_SESSION['pendente_campanha'] = $camp;
             flash('warn', 'Sua sacola tem procedimentos de outra clínica. Cada pedido é de uma clínica só: finalize o pedido atual ou esvazie a sacola para adicionar este.');
             redirect('sacola');
         }
@@ -53,7 +56,7 @@ final class CustomerController
             Cart::clear();
             if ($id = ($_SESSION['pendente_sacola'] ?? null)) {
                 unset($_SESSION['pendente_sacola']);
-                if ($o = Catalog::offer((int)$id)) { Cart::add($o); flash('ok', 'Sacola atualizada com "' . $o['titulo'] . '".'); }
+                if ($o = Catalog::offer((int)$id)) { Cart::add($o, 1, false, $_SESSION['pendente_campanha'] ?? null); flash('ok', 'Sacola atualizada com "' . $o['titulo'] . '".'); }
             }
             redirect('sacola');
         }
@@ -68,7 +71,7 @@ final class CustomerController
         $code = trim((string)input('cupom'));
         if ($code === '') { Cart::setCoupon(null); redirect('sacola'); }
         $cart = Cart::get();
-        $lines = Orders::loadLines($cart['items']);
+        $lines = Cart::lines();
         $clinic = DB::one('SELECT * FROM clinics WHERE id = ?', [(int)$cart['clinic_id']]);
         if (!$clinic || !$lines) redirect('sacola');
         $q = Orders::quote($clinic, $lines, $code, (int)$u['id']);
@@ -82,7 +85,7 @@ final class CustomerController
     private function checkoutData(array $u): array
     {
         $cart = Cart::get();
-        $lines = Orders::loadLines($cart['items']);
+        $lines = Cart::lines();
         if (!$lines) { flash('info', 'Sua sacola está vazia.'); redirect('sacola'); }
         $clinic = DB::one('SELECT * FROM clinics WHERE id = ?', [(int)$cart['clinic_id']]);
         $gateway = $clinic ? PaymentGateway::resolveForClinic($clinic) : null;
@@ -104,6 +107,7 @@ final class CustomerController
     {
         $u = $this->customer();
         [$cart, $lines, $clinic, $gateway, $q] = $this->checkoutData($u);
+        $clinic = Contatos::publica($clinic);
         view('customer/checkout', compact('lines', 'clinic', 'gateway', 'q', 'u') + ['title' => 'Finalizar pedido']);
     }
 
@@ -122,6 +126,8 @@ final class CustomerController
             $u = DB::one('SELECT * FROM users WHERE id = ?', [$u['id']]);
         }
         [$cart, $lines, $clinic, $gateway, $q] = $this->checkoutData($u);
+        // A campanha pode ter terminado entre abrir a tela e clicar em pagar: ninguém paga um valor que não viu
+        if (input('total_visto') !== null && abs((float)input('total_visto') - $q['total']) > 0.004) { flash('warn', 'O preço mudou enquanto você finalizava (a campanha pode ter terminado). Confira o novo total.'); redirect('finalizar'); }
         if ($q['total'] <= 0) { flash('erro', 'Valor do pedido inválido.'); redirect('sacola'); }
 
         try {
@@ -175,7 +181,7 @@ final class CustomerController
                 log_app('Nova tentativa de cobrança falhou', ['pedido' => $codigo, 'erro' => $e->getMessage()]);
             }
         }
-        view('customer/payment', ['o' => $o, 'clinic' => $clinic, 'items' => Orders::items((int)$o['id']), 'title' => 'Pagamento']);
+        view('customer/payment', ['o' => $o, 'clinic' => Contatos::doPedido($o), 'items' => Orders::items((int)$o['id']), 'title' => 'Pagamento']);
     }
 
     public function payCard(string $codigo): void
@@ -238,11 +244,11 @@ final class CustomerController
     {
         $this->customer();
         $o = $this->ownOrder($codigo);
-        $clinic = DB::one('SELECT * FROM clinics WHERE id = ?', [$o['clinic_id']]);
+        $clinic = Contatos::doPedido($o);
         $review = DB::one('SELECT * FROM reviews WHERE order_id = ?', [$o['id']]);
         DB::run('UPDATE notifications SET lida_em = ? WHERE user_id = ? AND link = ? AND lida_em IS NULL', [now(), Auth::id(), 'pedido/' . $codigo]);
         view('customer/order', [
-            'o' => $o, 'clinic' => $clinic, 'items' => Orders::items((int)$o['id']),
+            'o' => $o, 'clinic' => $clinic, 'vouchers' => Vouchers::doPedido((int)$o['id']), 'podeAvaliar' => Reviews::podeAvaliar($o), 'items' => Orders::items((int)$o['id']),
             'msgs' => Orders::messages((int)$o['id'], 'paciente'), 'review' => $review, 'title' => 'Pedido ' . $o['codigo'],
         ]);
     }
@@ -281,17 +287,23 @@ final class CustomerController
     {
         $u = $this->customer();
         $o = $this->ownOrder($codigo);
-        if ($o['status'] !== 'realizado' || DB::value('SELECT COUNT(*) FROM reviews WHERE order_id = ?', [$o['id']])) {
+        if (Reviews::propria($u, (int)$o['clinic_id'])) {
+            Security::audit('avaliacao.propria_clinica', 'order', (int)$o['id']);
+            flash('erro', 'Contas ligadas à própria clínica não podem avaliá-la.');
+            redirect('pedido/' . $codigo);
+        }
+        if (!Reviews::podeAvaliar($o)) {
             flash('erro', 'Você só pode avaliar uma vez, depois do atendimento.');
             redirect('pedido/' . $codigo);
         }
         $notas = [];
-        foreach (array_keys(Reviews::CRITERIOS) as $k) {
+        foreach (array_keys(Reviews::CRITERIOS + Reviews::PLATAFORMA) as $k) {
             $v = (int)input($k);
             if ($v < 1 || $v > 5) { flash('erro', 'Dê de 1 a 5 estrelas em cada item.'); redirect('pedido/' . $codigo . '#avaliar'); }
             $notas[$k] = $v;
         }
-        $nota = round(array_sum($notas) / count($notas), 2);
+        $daClinica = array_intersect_key($notas, Reviews::CRITERIOS);
+        $nota = round(array_sum($daClinica) / count($daClinica), 2);
         DB::tx(function () use ($o, $u, $nota, $notas) {
             DB::insert('reviews', $notas + ['order_id' => $o['id'], 'user_id' => $u['id'], 'clinic_id' => $o['clinic_id'], 'nota' => $nota,
                 'recomenda' => input('recomenda') === '0' ? 0 : 1,
@@ -308,8 +320,8 @@ final class CustomerController
     public function account(): void
     {
         $u = $this->customer();
-        $favs = DB::all('SELECT cl.*, (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = cl.id AND o.ativo = 1) AS ofertas
-                         FROM favorites f JOIN clinics cl ON cl.id = f.clinic_id WHERE f.user_id = ?', [$u['id']]);
+        $favs = array_map([Contatos::class, 'publica'], DB::all('SELECT cl.*, (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = cl.id AND o.ativo = 1) AS ofertas
+                         FROM favorites f JOIN clinics cl ON cl.id = f.clinic_id WHERE f.user_id = ?', [$u['id']]));
         view('customer/account', ['u' => $u, 'favs' => $favs, 'title' => 'Minha conta']);
     }
 
@@ -321,7 +333,9 @@ final class CustomerController
             'telefone' => trim((string)input('telefone')),
             'bairro' => trim((string)input('bairro')),
             'cidade' => trim((string)input('cidade')),
+            'aceita_whatsapp_em' => input('aceita_whatsapp') ? ($u['aceita_whatsapp_em'] ?: now()) : null,
         ];
+        unset($_SESSION['local']);
         DB::update('users', $data, 'id = :id', ['id' => $u['id']]);
         flash('ok', 'Dados atualizados.');
         redirect('minha-conta');

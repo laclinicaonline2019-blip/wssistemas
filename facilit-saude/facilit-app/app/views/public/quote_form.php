@@ -1,6 +1,6 @@
 <?php $serv = old('servico', is_string($_GET['servico'] ?? null) ? $_GET['servico'] : ''); $ind = old('indicacao', is_string($_GET['ind'] ?? null) ? $_GET['ind'] : ''); $cli = $u && $u['role'] === 'cliente' ? $u : []; ?>
 <div class="wrap" style="padding:32px 0;max-width:640px">
-  <h1>Pedir orçamento</h1><p class="muted"><?= $clinic ? 'Seu pedido vai direto para ' . e($clinic['nome']) . '.' : 'Diga o que você precisa. Consultamos as clínicas parceiras e mostramos os preços para você escolher.' ?></p>
+  <h1>Pedir orçamento</h1><p class="muted"><?= $clinic ? 'Pedido para ' . e($clinic['nome']) . '. A resposta chega por aqui, e a equipe Facilit Saúde acompanha.' : 'Diga o que você precisa. Consultamos as clínicas parceiras e mostramos os preços para você escolher.' ?></p>
   <form class="caixa" method="post" action="<?= url('pedir-orcamento') ?>"><?= csrf_field() ?><?= Security::honeypotField() ?><input type="hidden" name="clinica" value="<?= e($clinic['slug'] ?? '') ?>">
     <div class="campo"><label for="servico">Qual consulta ou exame?</label><input id="servico" name="servico" required maxlength="190" value="<?= e($serv) ?>" placeholder="Ex.: ultrassom de abdome total"></div>
     <div class="campo"><label for="category_id">Tipo</label><select id="category_id" name="category_id"><option value="">Não sei</option><?php foreach ($cats as $c): ?><option value="<?= (int)$c['id'] ?>" <?= (string)old('category_id') === (string)$c['id'] ? 'selected' : '' ?>><?= e($c['nome']) ?></option><?php endforeach; ?></select></div>

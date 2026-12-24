@@ -38,6 +38,16 @@ $r->get('/clinica/{slug}', [PublicController::class, 'clinic']);
 $r->get('/para-clinicas', [PublicController::class, 'forClinics']);
 $r->get('/como-funciona', [PublicController::class, 'howItWorks']);
 $r->get('/termos', [PublicController::class, 'terms']);
+$r->get('/campanhas', [CampaignController::class, 'index']);
+$r->get('/campanhas/mais.json', [CampaignController::class, 'more']);
+$r->post('/campanhas/vistas', [CampaignController::class, 'seen']);
+$r->get('/campanha/{id}', [CampaignController::class, 'show']);
+$r->get('/clube', [ClubController::class, 'index']);
+$r->get('/clube/{id}', [ClubController::class, 'show']);
+$r->post('/clube/{id}', [ClubController::class, 'join']);
+$r->get('/ajuda', [ClubController::class, 'help']);
+$r->post('/ajuda', [ClubController::class, 'helpSend']);
+$r->get('/v/{token}', [VoucherController::class, 'qr']);
 
 /* Conta */
 $r->get('/entrar', [AuthController::class, 'loginForm']);
@@ -70,6 +80,8 @@ $r->post('/pagamento/{codigo}/cartao', [CustomerController::class, 'payCard']);
 $r->post('/pagamento/{codigo}/simular', [CustomerController::class, 'payDemo']);
 $r->get('/pedido/{codigo}/status', [CustomerController::class, 'orderStatus']);
 $r->get('/meus-pedidos', [CustomerController::class, 'orders']);
+$r->get('/meus-vouchers', [VoucherController::class, 'mine']);
+$r->get('/pedido/{codigo}/voucher.pdf', [VoucherController::class, 'pdf']);
 $r->get('/pedido/{codigo}', [CustomerController::class, 'order']);
 $r->post('/pedido/{codigo}/mensagem', [CustomerController::class, 'orderMessage']);
 $r->post('/pedido/{codigo}/cancelar', [CustomerController::class, 'orderCancel']);
@@ -89,7 +101,16 @@ $r->post('/painel/pedido/{id}/agendar', [ClinicController::class, 'orderSchedule
 $r->post('/painel/pedido/{id}/realizar', [ClinicController::class, 'orderComplete']);
 $r->post('/painel/pedido/{id}/cancelar', [ClinicController::class, 'orderCancel']);
 $r->post('/painel/pedido/{id}/mensagem', [ClinicController::class, 'orderMessage']);
-$r->post('/painel/validar-voucher', [ClinicController::class, 'voucherLookup']);
+$r->post('/painel/validar-voucher', [VoucherController::class, 'lookup']);
+$r->get('/painel/voucher', [VoucherController::class, 'page']);
+$r->get('/painel/voucher/{codigo}', [VoucherController::class, 'show']);
+$r->post('/painel/voucher/{codigo}/usar', [VoucherController::class, 'use']);
+$r->get('/painel/campanhas', [CampaignController::class, 'clinicIndex']);
+$r->post('/painel/campanhas', [CampaignController::class, 'clinicSave']);
+$r->post('/painel/campanhas/autorizacao', [CampaignController::class, 'clinicAllow']);
+$r->get('/painel/campanhas/nova', [CampaignController::class, 'clinicForm']);
+$r->get('/painel/campanhas/{id}', [CampaignController::class, 'clinicForm']);
+$r->post('/painel/campanhas/{id}/remover', [CampaignController::class, 'clinicAction']);
 $r->get('/painel/ofertas', [ClinicController::class, 'offers']);
 $r->get('/painel/ofertas/nova', [ClinicController::class, 'offerForm']);
 $r->get('/painel/ofertas/{id}/editar', [ClinicController::class, 'offerForm']);
@@ -142,6 +163,24 @@ $r->get('/admin/comissoes', [AdminController::class, 'commissions']);
 $r->post('/admin/comissoes', [AdminController::class, 'commissionSave']);
 $r->get('/admin/avaliacoes', [AdminController::class, 'reviews']);
 $r->post('/admin/avaliacoes/{id}', [AdminController::class, 'reviewModerate']);
+
+$r->post('/admin/pedidos/{id}/liberar-contato', [VoucherController::class, 'adminContact']);
+$r->post('/admin/vouchers/{id}/prorrogar', [VoucherController::class, 'adminExtend']);
+$r->get('/admin/campanhas', [CampaignController::class, 'adminIndex']);
+$r->post('/admin/campanhas', [CampaignController::class, 'adminSave']);
+$r->post('/admin/campanhas/regras', [CampaignController::class, 'adminRules']);
+$r->get('/admin/campanhas/{id}', [CampaignController::class, 'adminForm']);
+$r->get('/admin/campanhas/{id}/editar', [CampaignController::class, 'adminEdit']);
+$r->post('/admin/campanhas/{id}', [CampaignController::class, 'adminAction']);
+$r->get('/admin/clube', [ClubController::class, 'admin']);
+$r->post('/admin/clube', [ClubController::class, 'adminSave']);
+$r->get('/admin/clube/{id}', [ClubController::class, 'adminShow']);
+$r->post('/admin/clube/{id}', [ClubController::class, 'adminAction']);
+$r->get('/admin/atendimento', [ClubController::class, 'support']);
+$r->post('/admin/atendimento/{id}', [ClubController::class, 'supportSave']);
+$r->get('/admin/moderacao', [ClubController::class, 'moderation']);
+$r->post('/admin/moderacao', [ClubController::class, 'moderationSave']);
+$r->get('/admin/indicadores', [ClubController::class, 'indicators']);
 
 /* Clientes do WhatsApp, orçamentos, comissões a receber e premiação */
 $r->get('/pedir-orcamento', [QuoteController::class, 'form']);

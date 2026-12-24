@@ -14,7 +14,7 @@
       <?php endfor; ?>
     </div>
     <div>
-      <?php foreach (Reviews::CRITERIOS as $k => $lbl): ?>
+      <?php foreach (Reviews::CRITERIOS as $k => $lbl): if ($s[$k] === null) continue; ?>
         <div class="barra-linha" style="grid-template-columns:1fr 70px 30px"><span class="small"><?= e($lbl) ?></span><span class="barra verde"><i style="width:<?= round((float)$s[$k] / 5 * 100) ?>%"></i></span><strong class="small"><?= number_format((float)$s[$k], 1, ',', '') ?></strong></div>
       <?php endforeach; ?>
     </div>

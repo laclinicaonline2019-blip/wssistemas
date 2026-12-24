@@ -131,7 +131,12 @@ final class Security
         if ($r && $r['bloqueado_ate'] && (int)$r['bloqueado_ate'] > $now) return false;
         if (!$r || $now - (int)$r['janela_inicio'] > $janelaSeg) {
             if ($r) DB::run('UPDATE rate_limits SET tentativas = 1, janela_inicio = ?, bloqueado_ate = NULL WHERE chave = ?', [$now, $key]);
-            else DB::insert('rate_limits', ['chave' => $key, 'tentativas' => 1, 'janela_inicio' => $now]);
+            else try {
+                DB::insert('rate_limits', ['chave' => $key, 'tentativas' => 1, 'janela_inicio' => $now]);
+            } catch (PDOException $e) {
+                if ($e->getCode() !== '23000') throw $e; // outro acesso do mesmo endereço criou a linha no mesmo instante
+                DB::run('UPDATE rate_limits SET tentativas = tentativas + 1 WHERE chave = ?', [$key]);
+            }
             return true;
         }
         $t = (int)$r['tentativas'] + 1;

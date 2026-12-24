@@ -6,7 +6,9 @@ final class PublicController
     public function home(): void
     {
         $u = Auth::user();
+        $local = Campanhas::local();
         view('public/home', [
+            'local' => $local, 'campanhas' => Campanhas::vitrine($local, 0, (int)setting('carrossel_lote', 8)),
             'categorias' => Catalog::categories(),
             'especialidades' => Catalog::specialties(),
             'bairros' => Catalog::bairros(),
@@ -27,7 +29,8 @@ final class PublicController
             'especialidade' => $_GET['especialidade'] ?? '',
             'bairro' => $_GET['bairro'] ?? '',
             'medico' => trim((string)($_GET['medico'] ?? '')),
-            'ordem' => $_GET['ordem'] ?? 'relevancia',
+            // Ordenar por preço também revelaria valores a quem não entrou na conta
+            'ordem' => Auth::check() || !in_array($_GET['ordem'] ?? '', ['menor_preco', 'maior_desconto'], true) ? ($_GET['ordem'] ?? 'relevancia') : 'relevancia',
             'preco_max' => Auth::check() ? ($_GET['preco_max'] ?? '') : '',
             'pagina' => $_GET['pagina'] ?? 1,
         ];
@@ -52,7 +55,7 @@ final class PublicController
     {
         $o = Catalog::offer((int)$idSlug);
         if (!$o) abort(404, 'Esta oferta não está mais disponível.');
-        $clinic = DB::one('SELECT * FROM clinics WHERE id = ?', [$o['clinic_id']]);
+        $clinic = Contatos::publica(DB::one('SELECT * FROM clinics WHERE id = ?', [$o['clinic_id']]));
         $doctor = $o['doctor_id'] ? DB::one('SELECT d.*, s.nome AS especialidade FROM doctors d LEFT JOIN specialties s ON s.id = d.specialty_id WHERE d.id = ?', [$o['doctor_id']]) : null;
         // Mesmo procedimento em outras clínicas — comparação de preço como no Mercado Livre
         $similares = DB::all(
@@ -64,6 +67,8 @@ final class PublicController
                AND (o.estoque IS NULL OR o.estoque > 0)
              ORDER BY CASE WHEN o.titulo = ? THEN 0 ELSE 1 END, o.preco LIMIT 4',
             [$o['id'], $o['category_id'], $o['titulo']]);
+        foreach ($similares as &$s) $s['titulo'] = Contatos::publico($s['titulo']);
+        unset($s);
         $reviews = Reviews::list((int)$o['clinic_id'], 4);
         view('public/offer', ['o' => $o, 'clinic' => $clinic, 'doctor' => $doctor, 'similares' => $similares, 'reviews' => $reviews,
             'title' => $o['titulo'] . ' — ' . $o['clinica'],
@@ -74,6 +79,8 @@ final class PublicController
     {
         $c = DB::one('SELECT * FROM clinics cl WHERE slug = ? AND ' . Catalog::sellableClinicSql(), [$slug]);
         if (!$c) abort(404, 'Clínica não encontrada.');
+        $c = Contatos::publica($c);
+        $c['descricao'] = Contatos::semPreco($c['descricao']);
         $catSel = $_GET['categoria'] ?? '';
         $ofertas = Catalog::search(['clinica' => $c['id'], 'categoria' => $catSel, 'ordem' => 'relevancia'], null, 100)['items'];
         $catsDaClinica = DB::all('SELECT DISTINCT c.slug, c.nome, c.ordem FROM offers o JOIN categories c ON c.id = o.category_id

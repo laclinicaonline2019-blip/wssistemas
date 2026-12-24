@@ -1,6 +1,6 @@
 <div class="wrap">
   <form class="sacola-layout" method="post" action="<?= url('finalizar') ?>">
-    <?= csrf_field() ?>
+    <?= csrf_field() ?><input type="hidden" name="total_visto" value="<?= number_format($q['total'], 2, '.', '') ?>">
     <div>
       <div class="caixa">
         <h1 style="font-size:1.5rem">Finalizar pedido</h1>
@@ -15,7 +15,7 @@
       <div class="caixa">
         <h2>Procedimentos</h2>
         <?php foreach ($lines as $l): ?>
-          <div class="resumo-linha"><span><?= (int)$l['quantidade'] ?>× <?= e($l['titulo']) ?></span><span><?= money($l['preco'] * $l['quantidade']) ?></span></div>
+          <div class="resumo-linha"><span><?= (int)$l['quantidade'] ?>× <?= e($l['titulo']) ?><?= (int)$l['sessoes'] > 1 ? ' (' . (int)$l['sessoes'] . ' sessões)' : '' ?><?php if (!empty($l['campanha'])): ?><br><span class="small muted">Campanha <?= e($l['campanha']) ?></span><?php elseif (!empty($l['campanha_fim'])): ?><br><span class="small" style="color:#7a5600">A condição da campanha acabou. Preço normal.</span><?php endif; ?></span><span><?= money($l['preco'] * $l['quantidade']) ?></span></div>
         <?php endforeach; ?>
         <div class="campo" style="margin-top:14px"><label for="observacao">Recado para a clínica (opcional)</label>
           <textarea id="observacao" name="observacao" placeholder="Ex.: prefiro horários pela manhã; o exame é para o meu filho de 8 anos."></textarea></div>
@@ -37,7 +37,7 @@
       <?php if ($q['desconto'] > 0): ?><div class="resumo-linha" style="color:var(--verde-esc)"><span>Cupom</span><span>− <?= money($q['desconto']) ?></span></div><?php endif; ?>
       <div class="resumo-total"><span>Total</span><span><?= money($q['total']) ?></span></div>
       <button class="btn btn-verde btn-bloco btn-lg" style="margin-top:14px">Pagar <?= money($q['total']) ?></button>
-      <div class="split-nota"><?= icon('shield', 'ic') ?> O valor é pago com segurança e repassado à clínica no momento da confirmação. Se ela não puder atender, você recebe o estorno.</div>
+      <div class="split-nota"><?= icon('shield', 'ic') ?> O valor é pago com segurança e repassado à clínica no momento da confirmação. Se ela não puder atender, você recebe o estorno. O voucher e os contatos da clínica são liberados quando o pagamento é confirmado.</div>
     </aside>
   </form>
 </div>

@@ -12,7 +12,10 @@ Feito em PHP 8.3 + MySQL, sem Composer: roda em qualquer plano da HostGator com 
 facilit-saude-hostgator/
 ├── public_html/   → vai para a pasta public_html do cPanel (é o que o visitante acessa)
 ├── facilit-app/   → vai para a pasta do seu usuário, FORA da public_html (código, banco, logs)
-└── LEIA-ME.md
+├── LEIA-ME.md
+├── TESTES.md                     relatório de testes
+├── MATRIZ-RASTREABILIDADE.md     cada requisito: onde está e como foi testado
+└── CHECKLIST-HOMOLOGACAO.md      o que você confere antes de abrir ao público
 ```
 
 Deixar `facilit-app` fora da `public_html` é a principal proteção: ninguém consegue abrir o código, a senha do banco ou os logs pelo navegador.
@@ -75,6 +78,26 @@ Com o sorteio ligado, cada valor confirmado gera cupons numerados, 1 a cada R$ 1
 
 **Asaas:** ligue *Integrações → Segurança → Habilitar Split* na conta da Facilit. O botão que cria a conta da clínica só funciona se a conta da Facilit for de **CNPJ**. Com conta de CPF, a clínica abre a conta dela e informa o Wallet ID. A comissão precisa cobrir a tarifa do Asaas, senão ele recusa a cobrança (aparece em vermelho na *Visão geral*). No Pix, o Asaas pode pedir sua autorização por SMS ou Token para devolver. Boleto não tem estorno automático: o pedido aparece em vermelho na *Visão geral* até você devolver o valor.
 
+## Campanhas, vouchers, contatos e Clube de Benefícios
+
+**Campanhas** (*Admin → Campanhas* e *Painel da clínica → Campanhas*). Aparecem no carrossel da página inicial, com o bairro e a cidade do cliente na frente. Cada clínica cria 1 por dia. Campanha removida também conta; para acertar algo, a clínica edita a mesma, e as vendas feitas mantêm preço e condições. Em *Regras* você muda o limite, a publicação (com aprovação ou automática), a quantidade no carrossel (0 = todas), a rolagem e os destaques patrocinados. Para criar em nome de uma clínica, ela precisa marcar a autorização no painel dela. Preços só são enviados para quem entrou na conta.
+
+**Vouchers.** Saem quando o pagamento é confirmado: um por procedimento ou pacote, com QR Code, na conta do cliente, no e-mail (PDF) e no WhatsApp oficial, se o cliente autorizou. A clínica valida em *Validar voucher*, com a câmera do celular, leitor de QR ou código. Em pacotes, cada sessão é registrada separadamente (campo *Sessões incluídas* no procedimento). Cancelamento e estorno invalidam na hora. O admin prorroga a validade dentro do pedido.
+
+> Guarde o `facilit-app/app/config.php`. A chave `app_key` dele assina os vouchers: se ela mudar, os vouchers já emitidos deixam de ser aceitos.
+
+**Contatos das clínicas.** Telefone, WhatsApp e e-mail só aparecem no pedido pago. Antes disso, o cliente fala com vocês pelo WhatsApp da plataforma (*Pagamentos e ajustes*) ou pela página `/ajuda`, que cai em *Admin → Atendimento*. Reclamações e segurança do paciente usam a mesma página, a qualquer momento. Nesses casos, você pode liberar o contato dentro do pedido, com motivo registrado. Textos com telefone, link ou rede social são recusados. Imagens novas esperam a sua conferência em *Admin → Moderação*, porque o sistema não lê o que está escrito dentro da imagem.
+
+**Avaliações.** O pedido de avaliação sai sozinho no primeiro uso do voucher. Só avalia quem pagou e foi atendido, uma vez por pedido. Esconder uma avaliação exige motivo, e nota baixa não é motivo.
+
+**Clube de Benefícios** (*Admin → Clube de Benefícios*). Você define brindes, período, regulamento e quem pode participar. Só contam atendimentos pagos e realizados. *Sorteio, concurso ou vale-brinde* fica bloqueado até você informar o número da autorização e marcar a validação do advogado.
+
+> Peça ao seu advogado para conferir também a modalidade de benefício, o regulamento e a divulgação de preços e descontos em saúde (regras do CFM e dos outros conselhos).
+
+**Indicadores** (*Admin → Indicadores*): visualizações, cliques, vendas e conversão por campanha, vouchers, satisfação, clientes recorrentes, clube e brindes.
+
+**WhatsApp oficial:** crie também na Meta os modelos do voucher e do pedido de avaliação. Os textos estão em *Clientes WhatsApp → Conexão*.
+
 ## Conciliação com o Asaas
 
 *Admin → Conciliação* compara cada pedido com a cobrança real: valor, pagamento, parte da clínica, tarifa e devolução. Clique em **Conferir agora** para o mês da tela. O Asaas demora alguns segundos para responder.
@@ -126,7 +149,7 @@ Sem o cron, a conferência dos últimos 60 dias tenta rodar quando você abre o 
 2. **Clínicas** se cadastram em `/associar-clinica` (endereço, serviços oferecidos, responsável técnico). Você aprova em *Admin → Clínicas*.
 3. A clínica configura o **recebimento**, cadastra **procedimentos** (preço de balcão, preço Facilit, vagas), **médicos**, **fotos do ambiente** e o **perfil**.
 4. **Pacientes** se cadastram e passam a ver os preços com desconto, compram, recebem o voucher e combinam o horário pelo chat do pedido.
-5. Depois do atendimento, o paciente **avalia** (4 critérios de qualidade) e a clínica pode **responder em público**.
+5. Depois do atendimento, o paciente **avalia** (6 critérios da clínica e a satisfação com o Facilit) e a clínica pode **responder em público**.
 
 ## 7. Problemas comuns
 

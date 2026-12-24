@@ -32,6 +32,13 @@ final class Catalog
             . " AND bairro IS NOT NULL AND bairro <> '' GROUP BY bairro, cidade ORDER BY bairro");
     }
 
+    /** Textos escritos pelas clínicas: sem contato para ninguém e sem preço para quem não entrou na conta. */
+    private static function limpa(?array $o): ?array
+    {
+        if ($o) foreach (['titulo', 'descricao', 'itens_pacote', 'preparo', 'prazo_resultado', 'clinica', 'medico'] as $k) if (isset($o[$k])) $o[$k] = Contatos::publico($o[$k]);
+        return $o;
+    }
+
     private static function baseSelect(string $extra = ''): string
     {
         return 'SELECT o.*' . $extra . ', cl.nome AS clinica, cl.slug AS clinica_slug, cl.bairro, cl.cidade, cl.logo AS clinica_logo,
@@ -93,7 +100,7 @@ final class Catalog
         $offset = ($page - 1) * $perPage;
         $rows = DB::all(self::baseSelect(", ($score) AS score") . " WHERE $whereSql ORDER BY $order LIMIT $perPage OFFSET $offset", $p);
 
-        return ['items' => $rows, 'total' => $total, 'page' => $page, 'pages' => (int)ceil($total / $perPage)];
+        return ['items' => array_map([self::class, 'limpa'], $rows), 'total' => $total, 'page' => $page, 'pages' => (int)ceil($total / $perPage)];
     }
 
     /** Clínicas sugeridas para a busca (agrupa resultados por clínica, como o iFood). */
@@ -120,26 +127,26 @@ final class Catalog
 
     public static function offer(int $id): ?array
     {
-        return DB::one(self::baseSelect() . ' WHERE o.id = ? AND o.ativo = 1 AND ' . self::sellableClinicSql(), [$id]);
+        return self::limpa(DB::one(self::baseSelect() . ' WHERE o.id = ? AND o.ativo = 1 AND ' . self::sellableClinicSql(), [$id]));
     }
 
     public static function featured(int $limit = 8): array
     {
-        return DB::all(self::baseSelect() . ' WHERE o.ativo = 1 AND ' . self::sellableClinicSql()
-            . ' AND (o.estoque IS NULL OR o.estoque > 0) AND o.destaque_ate > ? ORDER BY o.destaque_ate DESC LIMIT ' . $limit, [now()]);
+        return array_map([self::class, 'limpa'], DB::all(self::baseSelect() . ' WHERE o.ativo = 1 AND ' . self::sellableClinicSql()
+            . ' AND (o.estoque IS NULL OR o.estoque > 0) AND o.destaque_ate > ? ORDER BY o.destaque_ate DESC LIMIT ' . $limit, [now()]));
     }
 
     public static function bestDeals(int $limit = 8): array
     {
-        return DB::all(self::baseSelect() . ' WHERE o.ativo = 1 AND ' . self::sellableClinicSql()
-            . ' AND (o.estoque IS NULL OR o.estoque > 0) ORDER BY ((o.preco_cheio - o.preco) / o.preco_cheio) DESC, o.vendidos DESC LIMIT ' . $limit);
+        return array_map([self::class, 'limpa'], DB::all(self::baseSelect() . ' WHERE o.ativo = 1 AND ' . self::sellableClinicSql()
+            . ' AND (o.estoque IS NULL OR o.estoque > 0) ORDER BY ((o.preco_cheio - o.preco) / o.preco_cheio) DESC, o.vendidos DESC LIMIT ' . $limit));
     }
 
     public static function topClinics(int $limit = 6): array
     {
-        return DB::all('SELECT cl.*, (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = cl.id AND o.ativo = 1) AS ofertas,
+        return array_map([Contatos::class, 'publica'], DB::all('SELECT cl.*, (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = cl.id AND o.ativo = 1) AS ofertas,
                                (SELECT MIN(preco) FROM offers o WHERE o.clinic_id = cl.id AND o.ativo = 1) AS menor_preco
-                        FROM clinics cl WHERE ' . self::sellableClinicSql() . ' ORDER BY cl.rating_avg DESC, cl.rating_count DESC LIMIT ' . $limit);
+                        FROM clinics cl WHERE ' . self::sellableClinicSql() . ' ORDER BY cl.rating_avg DESC, cl.rating_count DESC LIMIT ' . $limit));
     }
 
     /**
@@ -187,8 +194,8 @@ final class Catalog
         return DB::all('SELECT c.* FROM clinic_services s JOIN categories c ON c.id = s.category_id WHERE s.clinic_id = ? AND c.ativo = 1 ORDER BY c.ordem, c.nome', [$clinicId]);
     }
 
-    public static function photos(int $clinicId): array
+    public static function photos(int $clinicId, bool $todas = false): array
     {
-        return DB::all('SELECT * FROM clinic_photos WHERE clinic_id = ? ORDER BY ordem, id', [$clinicId]);
+        return DB::all('SELECT * FROM clinic_photos WHERE clinic_id = ?' . ($todas ? '' : ' AND aprovada = 1') . ' ORDER BY ordem, id', [$clinicId]);
     }
 }

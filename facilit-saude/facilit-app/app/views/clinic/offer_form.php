@@ -43,12 +43,14 @@ $comOf = fn(array $cat) => Orders::commissionPct($c, $cat['commission_pct'] !== 
 
   <div class="caixa">
     <h3>Informações para o paciente</h3>
+    <p class="small muted">Não escreva telefone, WhatsApp, e-mail, links ou redes sociais: seus contatos são liberados para o cliente depois do pagamento.</p>
     <div class="campo"><label for="descricao">Descrição</label><textarea id="descricao" name="descricao"><?= e($v('descricao')) ?></textarea></div>
     <div class="campo"><label for="itens_pacote">Itens do pacote (um por linha)</label><textarea id="itens_pacote" name="itens_pacote" placeholder="Hemograma&#10;Glicemia&#10;Colesterol"><?= e($v('itens_pacote')) ?></textarea></div>
     <div class="grid-2">
       <div class="campo"><label for="preparo">Preparo</label><textarea id="preparo" name="preparo" placeholder="Ex.: Jejum de 8 horas"><?= e($v('preparo')) ?></textarea></div>
       <div>
         <div class="campo"><label for="prazo_resultado">Prazo do resultado</label><input id="prazo_resultado" name="prazo_resultado" value="<?= e($v('prazo_resultado')) ?>" placeholder="Ex.: 2 dias úteis"></div>
+        <div class="campo"><label for="sessoes">Sessões incluídas</label><input id="sessoes" name="sessoes" type="number" min="1" max="200" value="<?= e($v('sessoes') ?: 1) ?>"><div class="ajuda">Ex.: 10 sessões de fisioterapia. Cada uso é registrado no voucher.</div></div>
         <div class="campo"><label for="validade_dias">Validade do voucher (dias)</label><input id="validade_dias" name="validade_dias" type="number" min="7" max="365" value="<?= e($v('validade_dias') ?: 60) ?>"></div>
       </div>
     </div>

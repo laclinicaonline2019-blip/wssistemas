@@ -10,6 +10,7 @@
       <div class="campo"><label for="bairro">Bairro</label><input id="bairro" name="bairro" value="<?= e($u['bairro']) ?>"><div class="ajuda">As clínicas deste bairro aparecem primeiro nas sugestões.</div></div>
       <div class="campo"><label for="cidade">Cidade</label><input id="cidade" name="cidade" value="<?= e($u['cidade']) ?>"></div>
     </div>
+    <label class="check campo"><input type="checkbox" name="aceita_whatsapp" value="1" <?= $u['aceita_whatsapp_em'] ? 'checked' : '' ?>> <span>Quero receber voucher e avisos dos meus pedidos pelo WhatsApp</span></label>
     <button class="btn">Salvar alterações</button>
     <a class="btn btn-linha" href="<?= url('seguranca') ?>"><?= icon('lock') ?>Senha e segurança</a>
   </form>

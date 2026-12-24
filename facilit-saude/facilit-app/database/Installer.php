@@ -163,6 +163,7 @@ final class Installer
         foreach (DB::all('SELECT DISTINCT clinic_id, category_id FROM offers') as $r) DB::insert('clinic_services', $r);
 
         self::seedDemoReviews($ids);
+        self::seedDemoCampaigns($ids);
 
         DB::insert('users', [
             'role' => 'cliente', 'nome' => 'Maria Paciente', 'email' => 'paciente@demo.com',
@@ -170,6 +171,21 @@ final class Installer
             'telefone' => '(85) 99999-0000', 'bairro' => 'Aldeota', 'cidade' => 'Fortaleza', 'uf' => 'CE',
             'ativo' => 1, 'aceite_termos_em' => now(), 'created_at' => now(),
         ]);
+    }
+
+    /** Uma campanha no ar por clínica, para o carrossel de demonstração. */
+    private static function seedDemoCampaigns(array $clinicIds): void
+    {
+        $textos = ['Semana do check-up', 'Exames de rotina em dia', 'Imagem com preço de campanha', 'Consultas da família', 'Mês do coração'];
+        foreach ($clinicIds as $i => $cid) {
+            $id = DB::insert('campaigns', ['clinic_id' => $cid, 'user_id' => DB::value('SELECT user_id FROM clinics WHERE id = ?', [$cid]), 'origem' => 'clinica', 'dia' => date('Y-m-d'), 'titulo' => $textos[$i] ?? 'Campanha da semana',
+                'descricao' => 'Condição por tempo limitado para quem compra pela Facilit Saúde.', 'condicoes' => 'Atendimento com hora marcada, de segunda a sexta.', 'inicio' => date('Y-m-d 00:00:00'), 'fim' => date('Y-m-d 23:59:59', strtotime('+15 days')),
+                'status' => 'aprovada', 'publicada_em' => now(), 'created_at' => now()]);
+            foreach (DB::all('SELECT * FROM offers WHERE clinic_id = ? ORDER BY id LIMIT 2', [$cid]) as $o) {
+                DB::insert('campaign_items', ['campaign_id' => $id, 'offer_id' => $o['id'], 'preco_regular' => $o['preco_cheio'], 'preco_promo' => round($o['preco'] * 0.85, 2), 'quantidade' => 20]);
+            }
+            Campanhas::historico($id, 'criada');
+        }
     }
 
     /** Pacientes, pedidos realizados e avaliações de exemplo (para a vitrine não começar vazia). */
@@ -196,20 +212,20 @@ final class Installer
             $qtd = [4, 3, 5, 3, 4][$ci] ?? 3;
             for ($j = 0; $j < $qtd; $j++, $k++) {
                 $of = $offers[$j % count($offers)];
-                [$a, $p, $e, $x, $txt, $resp] = $comentarios[$k % count($comentarios)];
+                [$a, $p, $l, $g, $txt, $resp] = $comentarios[$k % count($comentarios)];
                 $dia = date('Y-m-d H:i:s', strtotime('-' . (5 + $k * 3) . ' days'));
                 $pct = 15.0; $com = round($of['preco'] * $pct / 100, 2);
                 $oid = DB::insert('orders', [
                     'codigo' => 'FSDEMO' . str_pad((string)$k, 4, '0', STR_PAD_LEFT), 'user_id' => $users[$k % count($users)], 'clinic_id' => $cid,
                     'status' => 'realizado', 'subtotal' => $of['preco'], 'total' => $of['preco'], 'commission_pct' => $pct,
                     'commission_value' => $com, 'clinic_value' => $of['preco'] - $com, 'gateway' => 'demo', 'forma_pagamento' => 'pix',
-                    'voucher' => random_code(6), 'created_at' => $dia, 'paid_at' => $dia, 'confirmed_at' => $dia, 'done_at' => $dia,
+                    'voucher' => random_code(8), 'created_at' => $dia, 'paid_at' => $dia, 'confirmed_at' => $dia, 'done_at' => $dia,
                 ]);
                 DB::insert('order_items', ['order_id' => $oid, 'offer_id' => $of['id'], 'titulo' => $of['titulo'], 'quantidade' => 1,
                     'preco_unit' => $of['preco'], 'preco_cheio' => $of['preco_cheio'], 'total' => $of['preco']]);
                 DB::insert('reviews', ['order_id' => $oid, 'user_id' => $users[$k % count($users)], 'clinic_id' => $cid,
-                    'nota' => round(($a + $p + $e + $x) / 4, 2), 'nota_atendimento' => $a, 'nota_pontualidade' => $p, 'nota_estrutura' => $e,
-                    'nota_explicacao' => $x, 'recomenda' => $a >= 4 ? 1 : 0, 'comentario' => $txt, 'resposta' => $resp,
+                    'nota' => round(($a * 2 + $p + $l + $g * 2) / 6, 2), 'nota_atendimento' => $a, 'nota_pontualidade' => $p, 'nota_organizacao' => $g,
+                    'nota_limpeza' => $l, 'nota_cordialidade' => $a, 'nota_geral' => $g, 'nota_facilit' => 5, 'recomenda' => $a >= 4 ? 1 : 0, 'comentario' => $txt, 'resposta' => $resp,
                     'respondida_em' => $resp ? $dia : null, 'created_at' => $dia]);
             }
             Reviews::recalc((int)$cid);

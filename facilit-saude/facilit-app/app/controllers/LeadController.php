@@ -195,7 +195,7 @@ final class LeadController
 
     public function configSave(): void
     {
-        foreach (['wa_phone_id' => '/^\d*$/', 'wa_modelo_orcamento' => '/^[a-z0-9_]*$/', 'wa_modelo_resposta' => '/^[a-z0-9_]*$/', 'wa_versao' => '/^v\d{2}\.\d$/'] as $k => $re) {
+        foreach (['wa_phone_id' => '/^\d*$/', 'wa_modelo_orcamento' => '/^[a-z0-9_]*$/', 'wa_modelo_resposta' => '/^[a-z0-9_]*$/', 'wa_modelo_voucher' => '/^[a-z0-9_]*$/', 'wa_modelo_avaliacao' => '/^[a-z0-9_]*$/', 'wa_versao' => '/^v\d{2}\.\d$/'] as $k => $re) {
             $v = (string)input($k);
             if (!preg_match($re, $v)) { flash('erro', 'Confira o formato dos campos: ' . $k . '.'); redirect('admin/whatsapp/configurar'); }
             set_setting($k, $v);

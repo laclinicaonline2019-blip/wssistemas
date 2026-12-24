@@ -17,7 +17,7 @@
           <?php if ($doctor): ?><div class="info-linha"><?= icon('stethoscope') ?><div><strong><?= e($doctor['nome']) ?></strong><br><span class="muted"><?= e(trim(($doctor['especialidade'] ?? '') . ' ' . ($doctor['conselho'] ?? ''))) ?></span></div></div><?php endif; ?>
           <div class="info-linha"><?= icon('pin') ?><div><strong><?= e($clinic['nome']) ?></strong><br><span class="muted"><?= e($clinic['endereco'] . ', ' . $clinic['numero'] . ' — ' . $clinic['bairro'] . ', ' . $clinic['cidade'] . '/' . $clinic['uf']) ?></span></div></div>
           <?php if ($o['prazo_resultado']): ?><div class="info-linha"><?= icon('clock') ?><div><strong>Resultado</strong><br><span class="muted"><?= e($o['prazo_resultado']) ?></span></div></div><?php endif; ?>
-          <div class="info-linha"><?= icon('calendar') ?><div><strong>Como agendar</strong><br><span class="muted">Depois do pagamento, a clínica confirma e combina o dia e horário com você pelo chat do pedido. O voucher vale <?= (int)$o['validade_dias'] ?> dias.</span></div></div>
+          <div class="info-linha"><?= icon('calendar') ?><div><strong>Como agendar</strong><br><span class="muted">Depois do pagamento, a clínica confirma e combina o dia e horário com você pelo chat do pedido. O voucher vale <?= (int)$o['validade_dias'] ?> dias.<?= (int)$o['sessoes'] > 1 ? ' São ' . (int)$o['sessoes'] . ' sessões, usadas uma de cada vez.' : '' ?></span></div></div>
         </div>
       </div>
 
@@ -58,6 +58,7 @@
       </div>
       <a class="btn btn-linha btn-bloco" style="margin-top:8px" href="<?= url('pedir-orcamento', ['clinica' => $clinic['slug'], 'servico' => $o['titulo']]) ?>"><?= icon('chat') ?>Pedir orçamento</a>
       <div class="split-nota"><?= icon('shield', 'ic') ?> Pagamento seguro por Pix ou cartão. Se a clínica não puder atender, você recebe o dinheiro de volta.</div>
+      <p class="small muted" style="margin:10px 0 0"><a href="<?= e(Contatos::facilit('Olá! Tenho uma dúvida sobre "' . $o['titulo'] . '" (' . $clinic['nome'] . ').')) ?>">Tirar dúvida com o Facilit Saúde</a>. Os contatos da clínica aparecem depois do pagamento.</p>
       <hr style="border:0;border-top:1px solid var(--linha);margin:18px 0">
       <?php partial('clinic_card', ['c' => $clinic + ['ofertas' => (int)DB::value('SELECT COUNT(*) FROM offers WHERE clinic_id = ? AND ativo = 1', [$clinic['id']])]]); ?>
     </aside>

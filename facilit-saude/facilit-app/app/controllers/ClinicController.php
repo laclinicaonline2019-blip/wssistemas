@@ -12,6 +12,18 @@ final class ClinicController
         return $o;
     }
 
+    /** Textos públicos da clínica não podem levar telefone, e-mail, link ou rede social. */
+    private function semContato(array $campos, string $volta): void
+    {
+        try {
+            Contatos::exigir($campos);
+        } catch (RuntimeException $e) {
+            keep_old();
+            flash('erro', $e->getMessage());
+            redirect($volta);
+        }
+    }
+
     /* ---------------- Início ---------------- */
 
     public function dashboard(): void
@@ -43,7 +55,7 @@ final class ClinicController
     public function orders(): void
     {
         $c = Auth::requireClinic();
-        $sel = 'SELECT o.*, u.nome AS paciente, u.telefone, (SELECT ' . DB::groupConcat('titulo') . ' FROM order_items WHERE order_id = o.id) AS itens,
+        $sel = 'SELECT o.*, u.nome AS paciente, (SELECT ' . DB::groupConcat('titulo') . ' FROM order_items WHERE order_id = o.id) AS itens,
                        (SELECT COUNT(*) FROM messages m WHERE m.order_id = o.id AND m.autor = \'paciente\' AND m.lida_em IS NULL) AS nao_lidas
                 FROM orders o JOIN users u ON u.id = o.user_id WHERE o.clinic_id = ? ';
         $novos = DB::all($sel . "AND o.status = 'pago' ORDER BY o.paid_at", [$c['id']]);
@@ -68,10 +80,10 @@ final class ClinicController
     {
         $o = $this->clinicOrder($id);
         $c = Auth::clinic();
-        $pac = DB::one('SELECT nome, email, telefone, cpf, nascimento, bairro FROM users WHERE id = ?', [$o['user_id']]);
+        $pac = DB::one('SELECT nome, bairro' . ($o['paid_at'] ? ', telefone, cpf' : '') . ' FROM users WHERE id = ?', [$o['user_id']]);
         DB::run('UPDATE notifications SET lida_em = ? WHERE clinic_id = ? AND link = ? AND lida_em IS NULL', [now(), $c['id'], 'painel/pedido/' . $o['id']]);
         view('clinic/order', ['o' => $o, 'c' => $c, 'pac' => $pac, 'items' => Orders::items((int)$o['id']),
-            'msgs' => Orders::messages((int)$o['id'], 'clinica'), 'title' => 'Pedido ' . $o['codigo']], 'panel');
+            'vouchers' => Vouchers::doPedido((int)$o['id']), 'msgs' => Orders::messages((int)$o['id'], 'clinica'), 'title' => 'Pedido ' . $o['codigo']], 'panel');
     }
 
     private function act(string $id, callable $fn, string $ok): never
@@ -107,7 +119,13 @@ final class ClinicController
     public function orderComplete(string $id): void
     {
         Security::throttle('voucher_validar', 20, 600, 900);
-        $this->act($id, fn($o) => Orders::complete($o, (string)input('voucher')), 'Atendimento registrado como realizado.');
+        $o = $this->clinicOrder($id);
+        try {
+            flash('ok', Orders::complete($o, (string)input('voucher')));
+        } catch (RuntimeException $e) {
+            flash('erro', $e->getMessage());
+        }
+        redirect('painel/pedido/' . $o['id']);
     }
 
     public function orderCancel(string $id): void
@@ -124,17 +142,6 @@ final class ClinicController
         $o = $this->clinicOrder($id);
         Orders::addMessage((int)$o['id'], 'clinica', Auth::id(), (string)input('texto'));
         redirect('painel/pedido/' . $o['id'] . '#chat');
-    }
-
-    /** Recepção: digita o código do voucher e encontra o pedido. */
-    public function voucherLookup(): void
-    {
-        $c = Auth::requireClinic();
-        Security::throttle('voucher', 40, 600, 900);
-        $v = strtoupper(trim((string)input('voucher')));
-        $o = DB::one('SELECT * FROM orders WHERE clinic_id = ? AND voucher = ?', [$c['id'], $v]);
-        if (!$o) { flash('erro', 'Nenhum pedido desta clínica com o voucher ' . $v . '.'); redirect('painel/pedidos'); }
-        redirect('painel/pedido/' . $o['id']);
     }
 
     /* ---------------- Procedimentos (ofertas) ---------------- */
@@ -155,7 +162,7 @@ final class ClinicController
         view('clinic/offer_form', [
             'c' => $c, 'o' => $o ?? ['id' => null, 'category_id' => $_GET['categoria'] ?? null, 'specialty_id' => null, 'doctor_id' => null,
                 'titulo' => '', 'descricao' => '', 'itens_pacote' => '', 'preparo' => '', 'prazo_resultado' => '',
-                'preco_cheio' => '', 'preco' => '', 'estoque' => '', 'validade_dias' => 60, 'requer_agendamento' => 1, 'ativo' => 1],
+                'preco_cheio' => '', 'preco' => '', 'estoque' => '', 'validade_dias' => 60, 'sessoes' => 1, 'requer_agendamento' => 1, 'ativo' => 1],
             'cats' => Catalog::categories(), 'esps' => Catalog::specialties(),
             'docs' => DB::all('SELECT * FROM doctors WHERE clinic_id = ? AND ativo = 1 ORDER BY nome', [$c['id']]),
             'title' => $o ? 'Editar procedimento' : 'Novo procedimento',
@@ -189,9 +196,12 @@ final class ClinicController
             'itens_pacote' => trim((string)input('itens_pacote')) ?: null, 'preparo' => trim((string)input('preparo')) ?: null,
             'prazo_resultado' => trim((string)input('prazo_resultado')) ?: null, 'requer_agendamento' => input('requer_agendamento') ? 1 : 0,
             'preco_cheio' => $cheio, 'preco' => $preco, 'estoque' => $estoque === '' ? null : max(0, (int)$estoque),
-            'validade_dias' => max(7, min(365, (int)input('validade_dias', 60))), 'ativo' => input('ativo') ? 1 : 0,
+            'validade_dias' => max(7, min(365, (int)input('validade_dias', 60))), 'sessoes' => max(1, min(200, (int)input('sessoes', 1))), 'ativo' => input('ativo') ? 1 : 0,
         ];
         $erros = [];
+        try {
+            Contatos::exigir(['Nome' => $d['titulo'], 'Descrição' => $d['descricao'], 'Itens do pacote' => $d['itens_pacote'], 'Preparo' => $d['preparo'], 'Prazo do resultado' => $d['prazo_resultado']]);
+        } catch (RuntimeException $e) { $erros[] = $e->getMessage(); }
         if (mb_strlen($d['titulo']) < 4) $erros[] = 'Dê um nome claro ao procedimento.';
         if (!DB::value('SELECT COUNT(*) FROM categories WHERE id = ? AND ativo = 1', [$d['category_id']])) $erros[] = 'Escolha a categoria.';
         if ($preco < 1) $erros[] = 'Informe o preço Facilit (valor que o paciente paga).';
@@ -254,6 +264,7 @@ final class ClinicController
         $d = ['nome' => trim((string)input('nome')), 'conselho' => trim((string)input('conselho')) ?: null,
             'rqe' => trim((string)input('rqe')) ?: null, 'specialty_id' => (int)input('specialty_id') ?: null, 'bio' => trim((string)input('bio')) ?: null];
         if (mb_strlen($d['nome']) < 4) { flash('erro', 'Informe o nome do médico.'); redirect('painel/medicos'); }
+        $this->semContato(['Nome' => $d['nome'], 'Conselho' => $d['conselho'], 'RQE' => $d['rqe'], 'Apresentação' => $d['bio']], 'painel/medicos');
         if ($id) {
             DB::update('doctors', $d, 'id = :id AND clinic_id = :cid', ['id' => $id, 'cid' => $c['id']]);
         } else {
@@ -408,6 +419,7 @@ final class ClinicController
         $r = DB::one('SELECT r.*, o.codigo FROM reviews r JOIN orders o ON o.id = r.order_id WHERE r.id = ? AND r.clinic_id = ?', [(int)$id, $c['id']]);
         if (!$r) abort(404);
         $txt = mb_substr(trim((string)input('resposta')), 0, 1000);
+        $this->semContato(['Resposta' => $txt], 'painel/avaliacoes');
         DB::update('reviews', ['resposta' => $txt ?: null, 'respondida_em' => $txt ? now() : null], 'id = :id', ['id' => $r['id']]);
         if ($txt && !$r['resposta']) notify((int)$r['user_id'], null, $c['nome'] . ' respondeu à sua avaliação.', 'pedido/' . $r['codigo'] . '#avaliar', 'avaliacao');
         flash('ok', $txt ? 'Resposta publicada na página da clínica.' : 'Resposta removida.');
@@ -427,6 +439,7 @@ final class ClinicController
     public function servicesSave(): void
     {
         $c = Auth::requireClinic();
+        $this->semContato(['Serviços novos' => (string)input('novos_servicos')], 'painel/servicos');
         $criados = Catalog::saveClinicServices((int)$c['id'], array_filter((array)($_POST['servicos'] ?? []), 'is_numeric'), (string)input('novos_servicos'));
         flash('ok', 'Serviços salvos.' . ($criados ? ' Novo(s) serviço(s) criado(s): ' . implode(', ', $criados) . ', com a comissão padrão de ' . pct(setting('comissao_padrao', 15)) . '.' : ''));
         redirect('painel/servicos');
@@ -443,7 +456,7 @@ final class ClinicController
     public function photos(): void
     {
         $c = Auth::requireClinic();
-        view('clinic/photos', ['c' => $c, 'fotos' => Catalog::photos((int)$c['id']), 'title' => 'Fotos da clínica'], 'panel');
+        view('clinic/photos', ['c' => $c, 'fotos' => Catalog::photos((int)$c['id'], true), 'title' => 'Fotos da clínica'], 'panel');
     }
 
     public function photoUpload(): void
@@ -452,21 +465,23 @@ final class ClinicController
         $total = (int)DB::value('SELECT COUNT(*) FROM clinic_photos WHERE clinic_id = ?', [$c['id']]);
         $files = $_FILES['fotos'] ?? null;
         if (!$files || !is_array($files['name'])) { flash('erro', 'Escolha uma ou mais fotos.'); redirect('painel/fotos'); }
-        $ok = 0; $erros = [];
+        $this->semContato(['Legenda' => (string)input('legenda')], 'painel/fotos');
+        $ok = 0; $erros = []; $livre = true;
         foreach ($files['name'] as $i => $nome) {
             if ($files['error'][$i] === UPLOAD_ERR_NO_FILE) continue;
             if ($total + $ok >= 20) { $erros[] = 'Limite de 20 fotos atingido.'; break; }
             $_FILES['_foto'] = ['name' => $nome, 'type' => $files['type'][$i], 'tmp_name' => $files['tmp_name'][$i], 'error' => $files['error'][$i], 'size' => $files['size'][$i]];
             try {
                 $path = save_image_upload('_foto', 'clinicas/' . $c['id'], 1600);
-                DB::insert('clinic_photos', ['clinic_id' => $c['id'], 'arquivo' => $path, 'legenda' => mb_substr(trim((string)input('legenda')), 0, 150) ?: null,
+                $fid = DB::insert('clinic_photos', ['aprovada' => Moderacao::ligada() ? 0 : 1, 'clinic_id' => $c['id'], 'arquivo' => $path, 'legenda' => mb_substr(trim((string)input('legenda')), 0, 150) ?: null,
                     'ordem' => $total + $ok, 'created_at' => now()]);
+                $livre = Moderacao::imagem((int)$c['id'], 'foto', $path, $fid);
                 $ok++;
             } catch (RuntimeException $e) {
                 $erros[] = $nome . ': ' . $e->getMessage();
             }
         }
-        if ($ok) flash('ok', $ok . ' foto(s) adicionada(s) à página da clínica.');
+        if ($ok) flash('ok', $ok . ' foto(s) ' . ($livre ? 'adicionada(s) à página da clínica.' : 'enviada(s). Elas aparecem depois da conferência da Facilit Saúde.'));
         foreach ($erros as $e) flash('erro', $e);
         redirect('painel/fotos');
     }
@@ -487,6 +502,7 @@ final class ClinicController
     public function photoCaption(string $id): void
     {
         $c = Auth::requireClinic();
+        $this->semContato(['Legenda' => (string)input('legenda')], 'painel/fotos');
         DB::update('clinic_photos', ['legenda' => mb_substr(trim((string)input('legenda')), 0, 150) ?: null, 'ordem' => (int)input('ordem')],
             'id = :id AND clinic_id = :cid', ['id' => (int)$id, 'cid' => $c['id']]);
         flash('ok', 'Foto atualizada.');
@@ -509,15 +525,18 @@ final class ClinicController
         }
         $d['uf'] = mb_strtoupper(mb_substr($d['uf'], 0, 2));
         if (mb_strlen($d['nome']) < 3 || $d['bairro'] === '' || $d['endereco'] === '') { flash('erro', 'Nome, endereço e bairro são obrigatórios.'); redirect('painel/perfil'); }
+        $this->semContato(['Nome fantasia' => $d['nome'], 'Sobre a clínica' => $d['descricao'], 'Horário' => $d['horario'], 'Complemento' => $d['complemento'], 'Responsável técnico' => $d['responsavel_tecnico'], 'Endereço' => $d['endereco'], 'Bairro' => $d['bairro']], 'painel/perfil');
+        $espera = false;
         try {
-            if ($logo = save_image_upload('logo', 'clinicas')) $d['logo'] = $logo;
-            if ($capa = save_image_upload('capa', 'clinicas')) $d['capa'] = $capa;
+            foreach (['logo', 'capa'] as $k) if ($img = save_image_upload($k, 'clinicas')) {
+                if (Moderacao::imagem((int)$c['id'], $k, $img)) $d[$k] = $img; else $espera = true;
+            }
         } catch (RuntimeException $e) {
             flash('erro', $e->getMessage());
             redirect('painel/perfil');
         }
         DB::update('clinics', $d, 'id = :id', ['id' => $c['id']]);
-        flash('ok', 'Perfil atualizado.');
+        flash('ok', 'Perfil atualizado.' . ($espera ? ' A imagem nova aparece depois da conferência da Facilit Saúde.' : ''));
         redirect('painel/perfil');
     }
 }

@@ -18,14 +18,14 @@ final class WhatsApp
     public static function requestText(array $r): string
     {
         return 'Facilit Saúde: novo pedido de orçamento ' . $r['codigo'] . "\n\nCliente: " . explode(' ', $r['cliente'])[0] . "\nProcedimento: " . $r['servico']
-            . ($r['detalhes'] ? "\nDetalhes: " . $r['detalhes'] : '') . "\n\nResponda pelo link:\n" . url('responder-orcamento/' . $r['token_clinica'])
+            . ($r['detalhes'] ? "\nDetalhes: " . Contatos::limpar($r['detalhes']) : '') . "\n\nResponda pelo link:\n" . url('responder-orcamento/' . $r['token_clinica'])
             . (self::ready() ? "\n\nOu responda aqui com o código e o valor. Ex.: " . $r['codigo'] . ' 150,00' : '');
     }
 
     public static function answerText(array $r): string
     {
         return 'Olá, ' . explode(' ', $r['cliente'])[0] . '! ' . $r['clinica'] . ' respondeu seu orçamento de ' . $r['servico'] . ': ' . money($r['valor'])
-            . ($r['resposta'] ? "\n" . $r['resposta'] : '') . "\n\nVeja e escolha como pagar:\n" . url('orcamento/' . $r['grupo']);
+            . ($r['resposta'] ? "\n" . Contatos::limpar($r['resposta']) : '') . "\n\nVeja e escolha como pagar:\n" . url('orcamento/' . $r['grupo']);
     }
 
     public static function clinicPhone(array $r): string
@@ -48,6 +48,14 @@ final class WhatsApp
         $tpl = (string)setting('wa_modelo_resposta', '');
         return self::send($r['cliente_telefone'], self::answerText($r), $refs,
             $tpl === '' ? null : [$tpl, [explode(' ', $r['cliente'])[0], $r['clinica'], $r['servico'], money($r['valor']), url('orcamento/' . $r['grupo'])]]);
+    }
+
+    /** Mensagem para um cliente cadastrado que autorizou avisos pelo WhatsApp. */
+    public static function paraCliente(array $user, string $texto, string $modelo, array $dados): bool
+    {
+        if (empty($user['aceita_whatsapp_em']) || !self::ready()) return false;
+        $tpl = (string)setting($modelo, '');
+        return self::send((string)$user['telefone'], $texto, [], $tpl === '' ? null : [$tpl, $dados]);
     }
 
     /** Envia texto (janela de 24 h) ou modelo aprovado. Nunca derruba a tela: em falha registra e devolve false. */
@@ -172,7 +180,7 @@ final class WhatsApp
                 Referrals::refuse($r, 'Respondido pelo WhatsApp');
                 self::send($from, 'Certo, registramos que a clínica não atende o orçamento ' . $r['codigo'] . '.', $refs);
             } elseif ($acao === 'valor') {
-                Referrals::answer($r, $valor, $obs, null, 'whatsapp');
+                Referrals::answer($r, $valor, (string)Contatos::limpar($obs), null, 'whatsapp');
                 self::send($from, 'Orçamento ' . $r['codigo'] . ' registrado: ' . money($valor) . ', válido por 30 dias. Avisaremos quando o cliente aceitar.', $refs);
             } else {
                 self::send($from, 'Não entendi o valor do orçamento ' . $r['codigo'] . '. Responda assim: ' . $r['codigo'] . ' 150,00 (ou "' . $r['codigo'] . ' não atende").', $refs);

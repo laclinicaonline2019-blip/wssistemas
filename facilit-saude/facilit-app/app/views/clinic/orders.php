@@ -17,7 +17,7 @@ $card = function (array $o, bool $novo = false) { ?>
     <label class="alerta-som check" style="margin:0"><input type="checkbox" id="som-pedidos" checked> Som de novo pedido</label>
     <button class="btn btn-linha btn-sm" id="ativar-notif" type="button"><?= icon('bell') ?>Avisos do navegador</button>
     <form method="post" action="<?= url('painel/validar-voucher') ?>" style="display:flex;gap:6px"><?= csrf_field() ?>
-      <input name="voucher" placeholder="Voucher" maxlength="10" style="width:130px;text-transform:uppercase" aria-label="Código do voucher" required><button class="btn btn-sm">Buscar</button></form>
+      <input name="voucher" placeholder="Voucher" maxlength="300" style="width:140px" aria-label="Código do voucher" required><button class="btn btn-sm">Buscar</button></form>
   </div>
 </div>
 

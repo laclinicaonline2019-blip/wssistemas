@@ -8,7 +8,7 @@
     <div class="ticket-demo" aria-hidden="true">
       <div class="t1"><small>Voucher Facilit Saúde</small><strong>Check-up completo, 15 exames</strong><small>Laboratório no seu bairro</small></div>
       <div class="voucher-corte" style="background:#fff"></div>
-      <div class="t2"><div class="preco"><div class="de">R$ 690,00</div><div class="por"><small>R$</small>299,00</div></div><span class="cod">K7Q2MX</span></div>
+      <div class="t2"><div class="small muted">Preço para quem<br>tem conta</div><span class="cod">K7Q2-MX4P</span></div>
     </div>
     </div>
     <form class="buscador" action="<?= url('buscar') ?>" role="search">
@@ -44,6 +44,8 @@
   </div>
   <?php endif; ?>
 
+  <?php if ($campanhas['itens']) partial('campaign_carousel', ['v' => $campanhas, 'local' => $local, 'bairros' => $bairros]); ?>
+
   <?php if ($perto): ?>
   <section class="secao">
     <div class="secao-topo"><h2>No seu bairro, <?= e(Auth::user()['bairro']) ?></h2><a href="<?= url('buscar', ['bairro' => Auth::user()['bairro']]) ?>">Ver tudo</a></div>
@@ -59,7 +61,7 @@
   <?php endif; ?>
 
   <section class="secao">
-    <div class="secao-topo"><h2>Maiores descontos</h2><a href="<?= url('buscar', ['ordem' => 'maior_desconto']) ?>">Ver mais</a></div>
+    <div class="secao-topo"><h2>Maiores descontos</h2><a href="<?= url('buscar', Auth::check() ? ['ordem' => 'maior_desconto'] : []) ?>">Ver mais</a></div>
     <?php if ($ofertas): ?>
       <div class="ofertas"><?php foreach ($ofertas as $o) partial('offer_card', ['o' => $o]); ?></div>
     <?php else: ?>

@@ -8,7 +8,7 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= e(($title ?? '') ? $title . ' | Facilit Saúde' : 'Facilit Saúde — consultas e exames com desconto perto de você') ?></title>
-<meta name="description" content="<?= e($metaDesc ?? 'Compare preços de consultas, exames laboratoriais, raio-X, ultrassom, tomografia e check-ups em clínicas do seu bairro. Pague online e agende direto com a clínica.') ?>">
+<meta name="description" content="<?= e($metaDesc ?? 'Compare preços de consultas, exames laboratoriais, raio-X, ultrassom, tomografia e check-ups em clínicas do seu bairro. Pague online e receba o voucher na hora.') ?>">
 <meta name="theme-color" content="#0B5CAB">
 <link rel="icon" href="<?= asset('img/favicon.png') ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -37,6 +37,7 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
       <?php elseif ($u['role'] === 'admin'): ?>
         <a class="btn btn-sm" href="<?= url('admin') ?>">Administração</a>
       <?php else: ?>
+        <a class="topo-link" href="<?= url('meus-vouchers') ?>"><?= icon('tag') ?><span class="rot">Vouchers</span></a>
         <a class="topo-link" href="<?= url('meus-pedidos') ?>"><?= icon('doc') ?><span class="rot">Meus pedidos</span></a>
         <a class="topo-link" href="<?= url('notificacoes') ?>" aria-label="Avisos"><?= icon('bell') ?><?php if ($notifs): ?><span class="bolinha"><?= $notifs ?></span><?php endif; ?></a>
         <a class="topo-link" href="<?= url('minha-conta') ?>"><?= icon('user') ?><span class="rot"><?= e(explode(' ', $u['nome'])[0]) ?></span></a>
@@ -64,13 +65,18 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
       <div><h4>Pacientes</h4><ul>
         <li><a href="<?= url('como-funciona') ?>">Como funciona</a></li>
         <li><a href="<?= url('buscar') ?>">Ver todas as ofertas</a></li>
+        <li><a href="<?= url('campanhas') ?>">Campanhas</a></li>
+        <li><a href="<?= url('clube') ?>">Clube de Benefícios</a></li>
         <li><a href="<?= url('pedir-orcamento') ?>">Pedir orçamento</a></li>
-        <li><a href="<?= url('meus-pedidos') ?>">Meus pedidos</a></li></ul></div>
+        <li><a href="<?= url('meus-pedidos') ?>">Meus pedidos</a></li>
+        <li><a href="<?= url('meus-vouchers') ?>">Meus vouchers</a></li></ul></div>
       <div><h4>Clínicas</h4><ul>
         <li><a href="<?= url('para-clinicas') ?>">Vender na Facilit</a></li>
         <li><a href="<?= url('associar-clinica') ?>">Associar minha clínica</a></li>
         <li><a href="<?= url('painel') ?>">Painel da clínica</a></li></ul></div>
       <div><h4>Ajuda</h4><ul>
+        <li><a href="<?= url('ajuda') ?>">Fale com a gente</a></li>
+        <li><a href="<?= url('ajuda', ['tipo' => 'reclamacao']) ?>">Reclamações</a></li>
         <?php if (setting('contato_whatsapp')): ?><li><a href="<?= e(wa_link(setting('contato_whatsapp'))) ?>" target="_blank" rel="noopener">WhatsApp</a></li><?php endif; ?>
         <?php if (setting('contato_email')): ?><li><a href="mailto:<?= e(setting('contato_email')) ?>"><?= e(setting('contato_email')) ?></a></li><?php endif; ?>
         <li><a href="<?= url('termos') ?>">Termos e privacidade</a></li></ul></div>

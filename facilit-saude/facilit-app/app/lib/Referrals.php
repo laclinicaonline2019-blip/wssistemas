@@ -84,6 +84,7 @@ final class Referrals
     public static function answer(array $r, float $valor, string $resposta, ?string $validoAte, string $via): void
     {
         if ($valor <= 0 || $valor > 500000) throw new RuntimeException('Informe o valor do orçamento. Ex.: 150,00.');
+        Contatos::exigir(['Mensagem para o cliente' => $resposta]);
         $t = $validoAte ? strtotime($validoAte) : strtotime('+30 days');
         if (!$t || date('Y-m-d', $t) < date('Y-m-d')) throw new RuntimeException('A validade do orçamento precisa ser de hoje em diante.');
         $ok = DB::run("UPDATE referrals SET status = 'respondido', valor = ?, valido_ate = ?, resposta = ?, respondido_via = ?, answered_at = ? WHERE id = ? AND status IN ('enviado','respondido')",
@@ -120,6 +121,10 @@ final class Referrals
         DB::run("UPDATE referrals SET status = 'perdido' WHERE grupo = ? AND id <> ? AND status IN ('novo','enviado','respondido')", [$r['grupo'], $r['id']]);
         notify(null, (int)$r['clinic_id'], 'Orçamento ' . $r['codigo'] . ' aceito por ' . mb_substr($r['cliente'], 0, 100) . ' (' . mb_strtolower(self::formaLabel($forma)) . ')',
             'painel/orcamentos/' . $r['id'], 'orcamento');
+        // Pago no balcão: quem combina o horário é a equipe Facilit, porque os contatos só são liberados depois do pagamento
+        if ($forma === 'clinica') foreach (DB::all("SELECT id FROM users WHERE role = 'admin' AND ativo = 1") as $a) {
+            notify((int)$a['id'], null, 'Combinar horário: ' . mb_substr($r['cliente'], 0, 60) . ' aceitou ' . $r['codigo'] . ' em ' . mb_substr($r['clinica'], 0, 80) . ' (paga na clínica)', 'admin/encaminhamentos/' . $r['id'], 'orcamento');
+        }
     }
 
     private static function pct(array $r, array $clinic): float

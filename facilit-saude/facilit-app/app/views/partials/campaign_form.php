@@ -1,0 +1,25 @@
+<?php $adm = $base === 'admin/campanhas'; $v = fn($x, $p = '') => old($x, $k[$x] ?? $p); $d = fn($x, $p) => old($x, $k ? substr($k[$x], 0, 10) : $p); $n = fn($x) => $x === null || $x === '' ? '' : number_format((float)$x, 2, ',', '.'); $velho = old('itens', null); ?>
+<p><a href="<?= url($base . ($adm && $k ? '/' . $k['id'] : '')) ?>"><?= icon('back', 'ic') ?> Campanhas</a></p>
+<div class="cab-pag"><div><h1><?= $k ? 'Editar campanha' : 'Nova campanha' ?></h1><p><?= $adm ? 'Em nome de ' . e($c['nome']) . ', que autorizou. ' : '' ?><?= $k ? 'As compras já feitas mantêm o preço e as condições de quando foram pagas.' : 'A campanha aparece no carrossel da página inicial.' ?></p></div>
+  <?php if ($k): $s = Campanhas::situacao($k); ?><span class="st st-<?= Campanhas::STATUS[$s][1] ?>"><?= Campanhas::STATUS[$s][0] ?></span><?php endif; ?></div>
+<?php if ($k && $k['motivo']): ?><div class="flash flash-warn">Motivo informado pela Facilit Saúde: <?= e($k['motivo']) ?></div><?php endif; ?>
+<?php if (!$ofertas): ?><div class="caixa vazio"><?= icon('tag') ?><p>Cadastre e publique um procedimento antes de criar a campanha.</p><?php if (!$adm): ?><a class="btn" href="<?= url('painel/ofertas/nova') ?>">Cadastrar procedimento</a><?php endif; ?></div><?php return; endif; ?>
+<form method="post" action="<?= url($base) ?>" enctype="multipart/form-data" style="max-width:960px"><?= csrf_field() ?><input type="hidden" name="id" value="<?= e($k['id'] ?? '') ?>"><input type="hidden" name="clinic_id" value="<?= (int)$c['id'] ?>">
+  <div class="caixa">
+    <div class="campo"><label for="titulo">Título</label><input id="titulo" name="titulo" required minlength="5" maxlength="120" value="<?= e($v('titulo')) ?>" placeholder="Ex.: Semana do check-up"></div>
+    <div class="campo"><label for="descricao">Descrição</label><textarea id="descricao" name="descricao" maxlength="2000"><?= e($v('descricao')) ?></textarea></div>
+    <div class="campo"><label for="condicoes">Condições de atendimento</label><textarea id="condicoes" name="condicoes" maxlength="1000" placeholder="Ex.: atendimento de segunda a quinta, com hora marcada"><?= e($v('condicoes')) ?></textarea></div>
+    <div class="grid-3"><div class="campo"><label for="inicio">Começa em</label><input id="inicio" type="date" name="inicio" required value="<?= e($d('inicio', date('Y-m-d'))) ?>"></div><div class="campo"><label for="fim">Termina em</label><input id="fim" type="date" name="fim" required min="<?= date('Y-m-d') ?>" value="<?= e($d('fim', date('Y-m-d', strtotime('+7 days')))) ?>"></div>
+      <div class="campo"><label for="imagem">Imagem (horizontal)</label><?php if (!empty($k['imagem'])): ?><img src="<?= e(upload_url($k['imagem'])) ?>" alt="" style="height:60px;border-radius:8px;margin-bottom:6px"><?php endif; ?><input id="imagem" type="file" name="imagem" accept="image/jpeg,image/png,image/webp"></div></div>
+    <p class="small muted" style="margin:0">Não coloque telefone, WhatsApp, e-mail, link ou rede social no texto nem na imagem. O cliente recebe seus contatos depois do pagamento.</p></div>
+  <div class="caixa"><h2>Procedimentos participantes</h2><p class="small muted">Marque e informe os preços. O promocional precisa ser menor que o preço normal no site. Quantidade em branco = sem limite.</p>
+    <div class="tabela-wrap"><table class="tabela"><thead><tr><th></th><th>Procedimento</th><th>Preço regular</th><th>Preço promocional</th><th>Quantidade</th></tr></thead><tbody>
+    <?php foreach ($ofertas as $o): $i = $itens[$o['id']] ?? null; $x = is_array($velho) ? ($velho[$o['id']] ?? []) : null; $on = $x !== null ? !empty($x['usar']) : ($i && (int)$i['ativo']); $nm = 'itens[' . (int)$o['id'] . ']'; ?>
+      <tr><td><input type="checkbox" name="<?= $nm ?>[usar]" value="1" <?= $on ? 'checked' : '' ?> aria-label="Incluir <?= e($o['titulo']) ?>"></td>
+        <td><?= e($o['titulo']) ?><br><span class="small muted">No site: <?= money($o['preco']) ?><?= $i ? ', vendidos ou reservados na campanha: ' . (int)$i['reservados'] : '' ?></span></td>
+        <td><input name="<?= $nm ?>[regular]" inputmode="decimal" style="width:110px" aria-label="Preço regular" value="<?= e($x['regular'] ?? $n($i['preco_regular'] ?? $o['preco_cheio'])) ?>"></td>
+        <td><input name="<?= $nm ?>[promo]" inputmode="decimal" style="width:110px" aria-label="Preço promocional" value="<?= e($x['promo'] ?? $n($i['preco_promo'] ?? '')) ?>"></td>
+        <td><input name="<?= $nm ?>[quantidade]" inputmode="numeric" style="width:90px" aria-label="Quantidade" value="<?= e($x['quantidade'] ?? ($i['quantidade'] ?? '')) ?>"></td></tr>
+    <?php endforeach; ?></tbody></table></div></div>
+  <button class="btn btn-verde btn-lg"><?= $k ? 'Salvar correção' : 'Criar campanha' ?></button></form>
+<?php if ($k && !$adm && $k['status'] !== 'removida'): ?><form method="post" action="<?= url('painel/campanhas/' . $k['id'] . '/remover') ?>" data-confirm="Remover a campanha? Ela continua contando no limite do dia em que foi criada." style="margin-top:14px"><?= csrf_field() ?><button class="btn btn-perigo btn-sm">Remover campanha</button></form><?php endif; ?>

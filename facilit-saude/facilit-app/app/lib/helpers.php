@@ -298,6 +298,14 @@ function order_status_label(string $s): string
     ][$s] ?? $s;
 }
 
+/** Situação do pagamento, separada da situação do atendimento (usada no voucher). */
+function order_status_pagamento(array $o): string
+{
+    if ($o['status'] === 'estornado') return 'Pagamento estornado';
+    if (!$o['paid_at']) return 'Aguardando pagamento';
+    return $o['status'] === 'cancelado' ? 'Cancelado, devolução em andamento' : 'Pagamento confirmado';
+}
+
 function order_status_tone(string $s): string
 {
     return [

@@ -51,7 +51,7 @@ final class AdminController
         $owner = DB::one('SELECT * FROM users WHERE id = ?', [$c['user_id']]);
         $ofertas = DB::all('SELECT o.*, ca.nome AS categoria FROM offers o JOIN categories ca ON ca.id = o.category_id WHERE o.clinic_id = ? ORDER BY o.titulo', [$c['id']]);
         view('admin/clinic', ['c' => $c, 'owner' => $owner, 'ofertas' => $ofertas, 'servicos' => Catalog::clinicServices((int)$c['id']),
-            'fotos' => Catalog::photos((int)$c['id']), 'title' => $c['nome']], 'panel');
+            'fotos' => Catalog::photos((int)$c['id'], true), 'title' => $c['nome']], 'panel');
     }
 
     public function clinicSave(string $id): void
@@ -125,7 +125,7 @@ final class AdminController
     {
         $o = Orders::find((int)$id);
         if (!$o) abort(404);
-        view('admin/order', ['o' => $o, 'items' => Orders::items((int)$o['id']),
+        view('admin/order', ['o' => $o, 'vouchers' => Vouchers::doPedido((int)$o['id']), 'items' => Orders::items((int)$o['id']),
             'clinic' => DB::one('SELECT * FROM clinics WHERE id = ?', [$o['clinic_id']]),
             'pac' => DB::one('SELECT * FROM users WHERE id = ?', [$o['user_id']]),
             'msgs' => DB::all('SELECT * FROM messages WHERE order_id = ? ORDER BY id', [$o['id']]),
@@ -248,10 +248,12 @@ final class AdminController
     {
         $r = DB::one('SELECT * FROM reviews WHERE id = ?', [(int)$id]);
         if (!$r) abort(404);
-        DB::update('reviews', ['oculta' => $r['oculta'] ? 0 : 1], 'id = :id', ['id' => $r['id']]);
+        $m = Reviews::motivos()[(string)input('motivo')] ?? null;
+        if (!$r['oculta'] && !$m) { flash('erro', 'Escolha o motivo. Crítica ou nota baixa não é motivo para esconder uma avaliação.'); redirect('admin/avaliacoes'); }
+        DB::update('reviews', ['oculta' => $r['oculta'] ? 0 : 1, 'motivo_oculta' => $r['oculta'] ? null : $m], 'id = :id', ['id' => $r['id']]);
         Reviews::recalc((int)$r['clinic_id']);
-        Security::audit($r['oculta'] ? 'avaliacao.mostrar' : 'avaliacao.ocultar', 'review', (int)$r['id']);
-        flash('ok', $r['oculta'] ? 'Avaliação visível de novo.' : 'Avaliação ocultada (ofensiva, dados pessoais ou falsa).');
+        Security::audit($r['oculta'] ? 'avaliacao.mostrar' : 'avaliacao.ocultar', 'review', (int)$r['id'], ['motivo' => $m, 'nota' => $r['nota']]);
+        flash('ok', $r['oculta'] ? 'Avaliação visível de novo.' : 'Avaliação ocultada. Motivo registrado: ' . $m . '.');
         redirect('admin/avaliacoes');
     }
 

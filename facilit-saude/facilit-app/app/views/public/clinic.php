@@ -54,6 +54,8 @@
           <div class="info-linha"><?= icon('building') ?><span class="small muted">CNPJ <?= e($c['cnpj']) ?></span></div>
         </div>
         <a class="btn btn-verde btn-bloco" style="margin-top:14px" href="<?= url('pedir-orcamento', ['clinica' => $c['slug']]) ?>"><?= icon('chat') ?>Pedir orçamento</a>
+        <a class="btn btn-linha btn-bloco btn-sm" style="margin-top:8px" href="<?= e(Contatos::facilit('Olá! Tenho uma dúvida sobre a clínica ' . $c['nome'] . '.')) ?>"><?= icon('chat') ?>Falar com o Facilit Saúde</a>
+        <p class="small muted" style="margin:10px 0">Telefone e WhatsApp da clínica aparecem no seu pedido depois do pagamento. <a href="<?= url('ajuda', ['tipo' => 'reclamacao', 'clinica' => $c['slug']]) ?>">Reclamação ou segurança do paciente</a></p>
         <a class="btn btn-linha btn-bloco btn-sm" style="margin-top:8px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=<?= rawurlencode($c['endereco'] . ', ' . $c['numero'] . ', ' . $c['bairro'] . ', ' . $c['cidade']) ?>"><?= icon('pin') ?>Ver no mapa</a>
       </div>
       <?php if ($servicos): ?>

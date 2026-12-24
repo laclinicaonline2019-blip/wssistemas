@@ -438,3 +438,44 @@ table.tabela{width:100%;border-collapse:collapse;font-size:.93rem}
   .topo-acoes a[href$="/para-clinicas"] { display: none; } /* continua no rodapé */
 }
 .msg { overflow-wrap: anywhere; }
+
+/* Campanhas */
+.camp-local{display:flex;gap:8px;align-items:center;margin-bottom:14px;color:var(--azul)}
+.camp-local select{width:auto;max-width:46%;padding:8px 10px}
+.camp-ctrl{display:flex;gap:6px;align-items:center}
+.camp-ctrl a{margin-left:8px;white-space:nowrap}
+.btn-red{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--linha);background:#fff;color:var(--azul);font-size:1.3rem;line-height:1;cursor:pointer;display:grid;place-items:center;padding:0}
+.btn-red:hover{background:var(--azul-claro)}
+.btn-red[data-pausa]{font-size:.8rem}
+.btn-red[disabled]{opacity:.4;cursor:default}
+.camp-trilho{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(270px,calc((100% - 48px)/4));gap:16px;overflow-x:auto;scroll-snap-type:x proximity;overscroll-behavior-x:contain;padding:2px 2px 14px;scrollbar-width:thin}
+.camp-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.camp{position:relative;display:flex;flex-direction:column;background:#fff;border:1px solid var(--linha);border-radius:var(--r-m);overflow:hidden;scroll-snap-align:start}
+.camp-img{display:block;aspect-ratio:16/9;background:var(--azul-claro);color:var(--azul);flex:none}
+.camp-img img{width:100%;height:100%;object-fit:cover}
+.camp-img span{display:grid;place-items:center;height:100%}
+.camp-img .ic{width:52px;height:52px}
+.camp-selo{position:absolute;top:10px;left:10px;background:var(--menta);color:var(--verde-esc);font-size:.78rem;font-weight:700;padding:4px 9px;border-radius:999px}
+.camp-selo.patro{background:var(--ink);color:#fff}
+.camp-corpo{display:flex;flex-direction:column;gap:6px;padding:14px;flex:1}
+.camp-corpo p,.camp-corpo h3{margin:0}
+.camp-corpo h3 a{color:var(--ink)}
+.camp-clinica{font-weight:700;font-size:.9rem;color:var(--azul-esc)}
+.camp-clinica span{font-weight:400;color:var(--ink-3);margin-left:4px}
+.camp-proc{font-size:.92rem;color:var(--ink-2)}
+.camp-val{display:flex;align-items:center;gap:5px;font-size:.86rem;color:var(--ink-2)}
+.camp-val .ic{width:16px;height:16px}
+.camp-corpo .preco{margin-top:auto;padding-top:4px}
+.camp-item{display:grid;grid-template-columns:1fr auto auto;gap:18px;align-items:center;padding:14px 0;border-bottom:1px solid var(--linha)}
+.camp-item:last-child{border-bottom:0}
+@media(max-width:700px){.camp-trilho{grid-auto-columns:82%}.camp-item{grid-template-columns:1fr}.carrossel .secao-topo{flex-wrap:wrap}}
+.voucher-un{display:flex;gap:18px;align-items:center;text-align:left;padding:14px 0;border-bottom:1px solid var(--linha)}
+.voucher-qr{flex:none;line-height:0}
+.voucher-un .codigo-voucher{font-size:1.7rem;letter-spacing:.08em}
+@media(max-width:480px){.voucher-un{flex-direction:column;text-align:center}}
+.chip.ativo{background:var(--ink);color:#fff}
+.cab-pag .periodo input[type=date]{width:160px}
+form > .caixa + .btn{margin-top:16px}
+@media(max-width:430px){.topo-in{gap:8px}.topo-acoes{gap:0}.topo-link{padding:8px 7px}.topo .marca span{font-size:1rem}}
+@media(max-width:385px){.topo .marca span{display:none}}
+.caixa + h2,.caixa + form{margin-top:24px}

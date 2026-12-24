@@ -11,9 +11,9 @@
     <div class="aval">
       <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div><span class="estrelas"><?= stars((float)$r['nota']) ?></span> <strong><?= number_format((float)$r['nota'], 1, ',', '') ?></strong> — <?= e(Reviews::publicName($r['nome'])) ?> <span class="small muted">pedido <?= e($r['codigo']) ?>, <?= date_br($r['created_at'], false) ?></span></div>
-        <?php if ($r['oculta']): ?><span class="st st-muted">Oculta pela moderação</span><?php endif; ?>
+        <?php if ($r['oculta']): ?><span class="st st-muted">Oculta pela moderação<?= $r['motivo_oculta'] ? ': ' . e($r['motivo_oculta']) : '' ?></span><?php endif; ?>
       </div>
-      <div class="crit"><?php foreach (Reviews::CRITERIOS as $k => $lbl): ?><span><?= e($lbl) ?>: <?= (int)$r[$k] ?>★</span><?php endforeach; ?><span><?= $r['recomenda'] ? 'Recomenda' : 'Não recomenda' ?></span></div>
+      <div class="crit"><?php foreach (Reviews::CRITERIOS as $k => $lbl): if ($r[$k] === null) continue; ?><span><?= e($lbl) ?>: <?= (int)$r[$k] ?>★</span><?php endforeach; ?><span><?= $r['recomenda'] ? 'Recomenda' : 'Não recomenda' ?></span></div>
       <?php if ($r['comentario']): ?><p style="margin:8px 0 0"><?= e($r['comentario']) ?></p><?php endif; ?>
       <form method="post" action="<?= url('painel/avaliacoes/' . $r['id'] . '/responder') ?>" style="margin-top:10px">
         <?= csrf_field() ?>

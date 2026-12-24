@@ -29,24 +29,26 @@
       <form class="caixa" method="post" action="<?= url('painel/pedido/' . $o['id'] . '/realizar') ?>">
         <?= csrf_field() ?>
         <h3><?= icon('check', 'ic') ?> Paciente atendido</h3>
-        <p class="small muted">Digite o código do voucher que o paciente apresentou.</p>
-        <div class="campo"><input name="voucher" required maxlength="10" placeholder="Código" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700" aria-label="Voucher"></div>
+        <p class="small muted">Digite o código que o paciente apresentou ou <a href="<?= url('painel/voucher') ?>">leia o QR Code</a>. Em pacotes, registra a próxima sessão.</p>
+        <div class="campo"><input name="voucher" required maxlength="300" placeholder="K7Q2-MX4P" autocomplete="off" style="font-weight:700" aria-label="Voucher"></div>
         <button class="btn btn-verde btn-bloco">Confirmar atendimento</button>
       </form>
     </div>
     <?php endif; ?>
 
+    <?php if ($vouchers): ?><div class="caixa"><h2>Vouchers</h2><?php foreach ($vouchers as $v): $s = Vouchers::SITUACOES[Vouchers::situacao($v)]; ?><div class="resumo-linha"><span><?= e($v['titulo']) ?><br><span class="small muted"><?= (int)$v['usadas'] ?> de <?= (int)$v['sessoes'] ?> usada<?= (int)$v['sessoes'] > 1 ? 's' : '' ?>, vale até <?= date_br($v['valido_ate'], false) ?></span></span><span class="st st-<?= $s[1] ?>"><?= $s[0] ?></span></div><?php endforeach; ?></div><?php endif; ?>
+
     <div class="caixa">
       <h2>Procedimentos</h2>
       <?php foreach ($items as $it): ?><div class="resumo-linha"><span><?= (int)$it['quantidade'] ?>× <?= e($it['titulo']) ?></span><span><?= money($it['total']) ?></span></div><?php endforeach; ?>
       <?php if ($o['desconto'] > 0): ?><div class="resumo-linha"><span>Cupom (<?= $o['cupom_custeado_por'] === 'plataforma' ? 'pago pela plataforma' : 'pago pela clínica' ?>)</span><span>− <?= money($o['desconto']) ?></span></div><?php endif; ?>
-      <div class="resumo-total"><span>Total pago</span><span><?= money($o['total']) ?></span></div>
+      <div class="resumo-total"><span><?= $o['paid_at'] ? 'Total pago' : 'Total' ?></span><span><?= money($o['total']) ?></span></div>
       <dl class="dl" style="margin-top:10px">
         <dt>Comissão Facilit (<?= pct($o['commission_pct']) ?>)</dt><dd><?= money($o['commission_value']) ?></dd>
         <dt>Valor da clínica (split)</dt><dd style="color:var(--verde-esc)"><?= money($o['clinic_value']) ?></dd>
         <dt>Recebimento</dt><dd><?= e(gateway_label($o['gateway'])) ?><?= $o['forma_pagamento'] ? ' — ' . e($o['forma_pagamento']) : '' ?></dd>
       </dl>
-      <?php if ($o['observacao']): ?><div class="flash flash-info" style="margin-bottom:0"><strong>Recado do paciente:</strong>&nbsp;<?= e($o['observacao']) ?></div><?php endif; ?>
+      <?php if ($o['observacao']): ?><div class="flash flash-info" style="margin-bottom:0"><strong>Recado do paciente:</strong>&nbsp;<?= e($o['paid_at'] ? $o['observacao'] : Contatos::limpar($o['observacao'])) ?></div><?php endif; ?>
     </div>
 
     <div class="caixa" id="chat">

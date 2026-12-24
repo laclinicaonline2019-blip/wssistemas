@@ -1,3 +1,310 @@
+# Testes desta versão: campanhas, vouchers, contatos e fidelização (24/12/2026)
+
+Itens 34 a 42 do complemento. Sistema rodando em PHP 8.3 e MariaDB, com os arquivos deste pacote. O Asaas foi o **sandbox real**, sem dinheiro de verdade. O WhatsApp usou um servidor que imita o da Meta.
+
+| Grupo | Passaram |
+|---|---|
+| Campanhas | 66 de 66 |
+| Vouchers, contatos, avaliação, clube e indicadores | 110 de 110 |
+| Navegador: carrossel, computador e celular | 27 de 27 |
+| Atualização da versão entregue antes para esta | 6 de 6 |
+| Atualização da primeira versão e segurança | 16 de 16 |
+| Sorteio desligado | 16 de 16 |
+| Repetição: WhatsApp, orçamentos, comissão e segurança | 116 de 116 |
+| Repetição: pagamentos e split no Asaas de testes | 39 de 39 |
+| Conciliação com o Asaas (3 partes) | 31 de 31 |
+
+**Ainda não testado:** a hospedagem da HostGator, o aviso automático (webhook) saindo do próprio Asaas, o WhatsApp oficial da Meta, a entrega real de e-mail e a leitura do QR com a câmera de um celular (o QR foi lido por um programa de leitura). O sistema não lê textos dentro das imagens: por isso elas esperam conferência.
+
+## Os 17 testes pedidos no item 42
+
+| # | Teste | O que foi conferido | Resultado |
+|---|---|---|---|
+| 1 | Carrossel com muitas campanhas | 127 campanhas, sem repetir nem faltar | Passou |
+| 2 | Responsividade | 320, 768, 1280 px e celular, sem passar da tela | Passou |
+| 3 | Filtro por localização | cidade, bairro e bairro do cadastro | Passou |
+| 4 | Limite diário | segunda campanha do dia recusada | Passou |
+| 5 | Tentativas de burlar | remover e recadastrar, editar a removida e 4 envios ao mesmo tempo | Passou |
+| 6 | Aprovação e suspensão | pendente e suspensa ficam fora do site | Passou |
+| 7 | Compra pela campanha | preço, quantidade e condições guardados no pedido | Passou |
+| 8 | Voucher após o pagamento | nenhum antes; um por procedimento depois | Passou |
+| 9 | Validação de QR | lido por programa externo; clínica errada recusada | Passou |
+| 10 | Reutilização | recusada, inclusive com 6 cliques juntos | Passou |
+| 11 | Cancelamento e estorno | voucher deixa de valer | Passou |
+| 12 | Bloqueio de contatos antes | páginas, JSON e metadados | Passou |
+| 13 | Liberação após | só no pedido pago | Passou |
+| 14 | Isolamento entre clientes | pedido, PDF e QR de outro cliente recusados | Passou |
+| 15 | Avaliação verificada | só depois do atendimento, com selo | Passou |
+| 16 | Avaliações duplicadas | recusadas | Passou |
+| 17 | Elegibilidade da fidelização | só pagos e realizados; a nota não interfere | Passou |
+
+Lista completa a seguir.
+
+## Campanhas
+
+- [x] limite: a campanha de hoje já existente bloqueia a segunda
+- [x] mensagem do limite é clara
+- [x] clínica remove a própria campanha
+- [x] burla: excluir e cadastrar de novo no mesmo dia não libera
+- [x] campanha removida não volta por edição
+- [x] burla: 4 envios ao mesmo tempo criam só 1
+- [x] nova campanha espera aprovação
+- [x] pendente não aparece ao público
+- [x] limite não atrapalha procedimentos comuns
+- [x] outra clínica não abre nem mexe
+- [x] clínica não alcança a gestão do admin
+- [x] admin reprova com motivo
+- [x] clínica corrige a mesma campanha e ela volta para aprovação
+- [x] admin aprova e entra no ar
+- [x] histórico guarda cada versão
+- [x] promo maior que o preço do site é recusada
+- [x] período invertido é recusado
+- [x] telefone no texto é recusado
+- [x] zap por extenso é recusado
+- [x] link no título é recusado
+- [x] procedimento de outra clínica não entra
+- [x] visitante não recebe valor nem desconto (página inicial)
+- [x] visitante não recebe valor nem desconto (lista)
+- [x] visitante não recebe valor nem desconto (campanha)
+- [x] visitante não recebe valor nem desconto (JSON)
+- [x] cliente com conta vê preço regular, promocional, validade e botão
+- [x] finalizar mostra a campanha e o preço dela
+- [x] total diferente do que o cliente viu não é cobrado
+- [x] pedido sai com o preço da campanha e guarda as condições
+- [x] quantidade da campanha reservada
+- [x] esgotou: segunda pessoa não leva o preço promocional
+- [x] cancelar devolve a quantidade da campanha
+- [x] venda paga pela campanha emite voucher com o valor pago
+- [x] correção não muda a venda já feita
+- [x] suspensa: sai do ar e a sacola volta ao preço normal com aviso
+- [x] clínica não reativa sozinha uma campanha suspensa
+- [x] admin não cria sem autorização da clínica
+- [x] com autorização, admin cria em nome da clínica
+- [x] limite próprio da clínica (3) é respeitado
+- [x] publicação automática
+- [x] quarta passa do limite próprio
+- [x] mais de 120 campanhas chegam em lotes, sem repetir nem faltar (127)
+- [x] cidade escolhida vem primeiro
+- [x] o próximo lote mantém o lugar escolhido
+- [x] bairro escolhido vem primeiro
+- [x] sem escolha, usa o bairro do cadastro (Aldeota)
+- [x] patrocinada sobe e aparece identificada
+- [x] quantidade do carrossel é configurável e patrocínio pode ser desligado
+- [x] patrocínio desligado não aceita novo destaque pago
+- [x] visualização e clique contados
+- [x] contagem sem token de segurança é recusada
+- [x] indicadores: vista, clique e venda da campanha
+- [x] exporta campanhas em CSV
+- [x] indicadores só para admin
+- [x] imagem nova passa pela conferência mesmo na publicação automática
+- [x] abre /admin/campanhas
+- [x] abre /admin/campanhas/6
+- [x] abre /admin/campanhas/nova?clinica=2
+- [x] abre /admin/moderacao
+- [x] abre /admin/atendimento
+- [x] abre /admin/clube
+- [x] abre /admin/clube/nova
+- [x] abre /painel/campanhas
+- [x] abre /painel/campanhas/nova
+- [x] abre /painel/campanhas/6
+- [x] abre /painel/voucher
+
+## Vouchers, contatos, avaliação, clube e indicadores
+
+- [x] visitante: contatos ausentes em 9 páginas, JSON e metadados
+- [x] cliente sem compra: contatos ausentes em 9 páginas, JSON e metadados
+- [x] visitante vê nome, endereço, horário e avaliações
+- [x] sem pagar, contato não aparece em /pedido/…
+- [x] sem pagar, contato não aparece em /pagamento/…
+- [x] sem pagar, contato não aparece em /pedido/…/status
+- [x] sem pagar, contato não aparece em /sacola
+- [x] sem pagar, contato não aparece em /meus-pedidos
+- [x] sem pagar, contato não aparece em /minha-conta
+- [x] sem pagar: nenhum voucher, nem PDF, nem QR
+- [x] clínica não vê telefone do cliente antes do pagamento
+- [x] pagamento confirmado emite um voucher por procedimento, sem duplicar
+- [x] soma dos vouchers = valor pago
+- [x] contatos liberados no pedido pago
+- [x] contatos continuam fora das páginas públicas para quem pagou
+- [x] outro cliente não vê o pedido, o PDF nem os contatos
+- [x] visitante não abre o PDF
+- [x] clínica não abre a área do cliente
+- [x] meus vouchers
+- [x] e-mail com o voucher em PDF anexo
+- [x] WhatsApp oficial enviado porque o cliente autorizou
+- [x] sem autorização, nada vai por WhatsApp ao cliente
+- [x] PDF gerado
+- [x] PDF contém: Maria Paciente
+- [x] PDF contém: Vida Plena
+- [x] PDF contém: Santos Dumont
+- [x] PDF contém: 3333-1001
+- [x] PDF contém: 98765-4321
+- [x] PDF contém: 07h às 18h
+- [x] PDF contém: Jejum de 8 horas
+- [x] PDF contém: Unidade
+- [x] PDF contém: Sessões
+- [x] PDF contém: Pago
+- [x] PDF contém: Válido até
+- [x] QR do PDF é lido por leitor externo, um por voucher
+- [x] QR sem dados pessoais nem procedimento
+- [x] visitante que lê o QR só chega ao login, sem dados
+- [x] outro cliente que lê o QR não vê nada
+- [x] dono que lê o QR abre o pedido dele
+- [x] clínica não autorizada não valida pelo QR
+- [x] QR com selo trocado é recusado
+- [x] código inventado é recusado
+- [x] clínica certa lê o QR e vê voucher válido
+- [x] outra clínica não consegue registrar uso
+- [x] busca por código não revela voucher de outra clínica
+- [x] código aceito com hífen e minúsculas
+- [x] leitor de QR no computador (cola o endereço)
+- [x] procedimento alterado no banco invalida o voucher
+- [x] sessões alteradas também invalidam
+- [x] uso registrado pelo QR
+- [x] reutilização recusada
+- [x] voucher usado aparece como bloqueado para a recepção
+- [x] pedido de avaliação enviado (aviso, e-mail e WhatsApp)
+- [x] 6 cliques juntos gastam só uma sessão do pacote
+- [x] repetir a sessão 1 não consome a 2
+- [x] cliente não cancela depois de usar
+- [x] com sessão restante, pedido segue aberto
+- [x] última sessão conclui o pedido
+- [x] quarta sessão recusada
+- [x] voucher de pedido cancelado e estornado não vale
+- [x] contatos recolhidos após estorno
+- [x] PDF depois do estorno mostra que não vale
+- [x] PDF traz a situação estornado
+- [x] voucher vencido ou com validade mexida não vale
+- [x] validade adulterada não pode ser prorrogada
+- [x] só o admin prorroga
+- [x] admin prorroga e o voucher continua válido
+- [x] admin libera contato em caso de segurança, com motivo registrado
+- [x] recusa contato em descrição do procedimento
+- [x] recusa contato em nome do procedimento
+- [x] recusa contato em sobre a clínica
+- [x] recusa contato em médico
+- [x] recusa contato em resposta de avaliação
+- [x] foto nova fica fora da página até a conferência
+- [x] moderação lista a imagem
+- [x] aprovada, a foto aparece
+- [x] logo nova espera conferência
+- [x] logo recusada não entra e a clínica é avisada
+- [x] texto antigo com contato sai mascarado e entra na varredura
+- [x] admin pausa o procedimento
+- [x] visitante registra caso de segurança do paciente
+- [x] admin responde e o cliente recebe por e-mail
+- [x] não avalia antes do atendimento
+- [x] outro cliente não avalia
+- [x] exige as 7 notas
+- [x] formulário com 7 itens, texto do clube e aviso de avaliação livre
+- [x] avaliação negativa é publicada; nota do Facilit fica à parte
+- [x] segunda avaliação do mesmo pedido recusada
+- [x] aparece com o selo e o primeiro nome
+- [x] clínica responde
+- [x] clínica não esconde avaliação
+- [x] admin não oculta sem motivo válido
+- [x] com motivo, oculta e registra
+- [x] conta com o telefone da clínica não avalia a própria clínica
+- [x] sem regulamento, não publica
+- [x] benefício com regulamento é publicado
+- [x] sorteio disfarçado de benefício é recusado
+- [x] sorteio fica bloqueado sem autorização e validação jurídica
+- [x] só o número, sem validação jurídica, continua bloqueado
+- [x] exige aceite do regulamento
+- [x] participação registrada uma vez
+- [x] sem atendimento pago e realizado não é premiado
+- [x] elegível mesmo tendo avaliado com 1 estrela
+- [x] não premia além da quantidade
+- [x] contemplado aparece com nome curto, só porque autorizou
+- [x] sem autorização, o nome some
+- [x] indicadores batem com o banco
+- [x] orçamento: clínica não vê telefone do cliente antes do pagamento
+- [x] orçamento: resposta com telefone é recusada
+- [x] orçamento: cliente fala com o Facilit, sem contato da clínica
+
+## Navegador: carrossel, computador e celular
+
+- [x] computador: começa com no máximo 2 lotes de 8
+- [x] pedido no celular mostra o voucher e cabe na tela
+- [x] celular: arrastar com o dedo rola
+- [x] rolagem automática anda sozinha
+- [x] automático espera depois do toque
+- [x] celular: nada passa da largura
+- [x] visitante: sem valor no HTML do carrossel
+- [x] 320px / cabe na tela
+- [x] 320px /campanhas cabe na tela
+- [x] 320px /campanha/6 cabe na tela
+- [x] 320px /ajuda cabe na tela
+- [x] 320px /clube cabe na tela
+- [x] 768px / cabe na tela
+- [x] 768px /campanhas cabe na tela
+- [x] 768px /campanha/6 cabe na tela
+- [x] 768px /ajuda cabe na tela
+- [x] 768px /clube cabe na tela
+- [x] botão de pausa para a rolagem
+- [x] pausa anunciada para leitor de tela
+- [x] quem pede menos movimento não tem rolagem automática
+- [x] seta avança
+- [x] seta volta
+- [x] novas campanhas carregam conforme avança
+- [x] sem erro de script ou de política de segurança
+- [x] página não passa da largura
+- [x] chega até a última das 127 sem repetir
+- [x] "mostrar mais" na lista
+
+## Atualização da versão entregue antes para esta
+
+- [x] v3 (entregue) atualiza sozinha para v4
+- [x] dados anteriores preservados
+- [x] pedido já pago recebe vouchers, mantendo o código entregue
+- [x] pedido antigo abre com QR
+- [x] código antigo é aceito na clínica
+- [x] avaliações antigas continuam na página
+
+## Atualização da primeira versão e segurança
+
+- [x] atualização da versão antiga com 8 acessos juntos
+- [x] dados antigos preservados
+- [x] sessão antiga continua e telas novas abrem
+- [x] 4 pessoas disputam a última vaga: só 1 consegue
+- [x] paciente não vê pedido de outro
+- [x] preço adulterado no formulário é ignorado
+- [x] PHP disfarçado de foto é recusado
+- [x] cabeçalho X-Content-Type-Options
+- [x] cabeçalho X-Frame-Options
+- [x] cabeçalho Content-Security-Policy
+- [x] cookie de sessão protegido (HttpOnly, SameSite)
+- [x] arquivo interno inacessível /../facilit-app/app/config.php
+- [x] arquivo interno inacessível /facilit-app/app/config.php
+- [x] arquivo interno inacessível /.env
+- [x] arquivo interno inacessível /.git/config
+- [x] instalador travado depois de instalado
+
+## Sorteio desligado
+
+- [x] sorteio vem desligado de fábrica
+- [x] páginas do cliente não falam de sorteio, cupom ou indicação
+- [x] cliente informa o valor: confirma sem cupom
+- [x] valor diferente continua aparecendo para conferir
+- [x] acerto corrige a comissão, sem cupom, e volta para a mesma tela
+- [x] não liga sem prêmio cadastrado
+- [x] não liga sem confirmar a autorização
+- [x] clínica não consegue ligar
+- [x] cliente não consegue ligar
+- [x] administrador liga
+- [x] atendimento anterior não ganha cupom depois de ligar
+- [x] ligado: 2 cupons e aviso
+- [x] ligado: página mostra cupons e indicação
+- [x] desligar para os cupons novos e mantém os antigos
+- [x] cupons já entregues ainda podem ser sorteados
+- [x] telas abrem
+
+---
+
+# Relatórios das versões anteriores
+
+Algumas regras antigas mudaram nesta versão: o voucher agora só existe depois do pagamento, e a avaliação passou a ter 7 itens.
+
 # Relatório de testes — Facilit Saúde
 
 Ambiente: Apache 2.4 + PHP 8.3 (mod_php) + MariaDB 10.11 — mesma pilha da HostGator — com o pacote instalado pelo instalador web, código fora da public_html.

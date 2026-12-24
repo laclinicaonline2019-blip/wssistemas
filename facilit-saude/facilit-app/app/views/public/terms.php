@@ -8,9 +8,11 @@
     <p>Os pagamentos são processados pelos gateways parceiros (Asaas, Mercado Pago ou Cielo). No momento da confirmação do pagamento, o valor é dividido automaticamente: a parte da clínica é destinada à conta dela e a comissão da plataforma à conta da Facilit Saúde.</p>
     <h2>3. Cancelamentos e reembolsos</h2>
     <p>O paciente pode cancelar pedidos ainda não agendados. Pedidos recusados ou cancelados pela clínica são estornados no mesmo meio de pagamento, conforme os prazos do gateway e da operadora do cartão.</p>
-    <h2>4. Dados pessoais (LGPD)</h2>
-    <p>Coletamos nome, e-mail, CPF, telefone e bairro para criar a conta, emitir a cobrança e permitir que a clínica entre em contato sobre o atendimento contratado. Não coletamos nem armazenamos resultados de exames ou prontuários. Quando você pede um orçamento (pelo site ou pelo WhatsApp), enviamos seu nome, telefone, bairro e o procedimento procurado às clínicas parceiras que vão responder.<?= Premiacao::ativo() ? ' Também usamos esses dados para emitir os cupons do sorteio mensal.' : '' ?> O titular pode pedir acesso, correção ou exclusão dos dados pelos canais de contato.</p>
-    <h2>5. Clínicas associadas</h2>
+    <h2>4. Vouchers, contatos e avaliações</h2>
+    <p>O voucher é emitido depois da confirmação do pagamento e deixa de valer em caso de cancelamento ou estorno. Os contatos comerciais da clínica são liberados ao cliente depois do pagamento; antes disso, o atendimento é feito pela equipe Facilit Saúde. Reclamações e situações de segurança do paciente podem ser enviadas a qualquer momento pela página <a href="<?= url('ajuda') ?>">Fale com a gente</a>. Só avalia quem comprou e foi atendido; avaliações negativas não são removidas por serem negativas. Destaques pagos aparecem com a etiqueta "Patrocinado".</p>
+    <h2>5. Dados pessoais (LGPD)</h2>
+    <p>Coletamos nome, e-mail, CPF, telefone e bairro para criar a conta, emitir a cobrança e permitir que a clínica entre em contato sobre o atendimento contratado. Não coletamos nem armazenamos resultados de exames ou prontuários. Quando você pede um orçamento (pelo site ou pelo WhatsApp), enviamos seu nome, bairro e o procedimento procurado às clínicas parceiras que vão responder; o telefone é liberado depois do pagamento. Mensagens por WhatsApp só são enviadas se você autorizar.<?= Premiacao::ativo() ? ' Também usamos esses dados para emitir os cupons do sorteio mensal.' : '' ?> O titular pode pedir acesso, correção ou exclusão dos dados pelos canais de contato.</p>
+    <h2>6. Clínicas associadas</h2>
     <p>As clínicas declaram possuir alvarás, registros nos conselhos profissionais e responsável técnico, e se comprometem a cumprir os preços e as vagas anunciadas.</p>
   </div>
 </div>

@@ -79,7 +79,7 @@ final class QuoteController
         try {
             if (input('forma') !== 'site') {
                 Referrals::accept($r, 'clinica');
-                flash('ok', 'Combinado! A clínica vai falar com você para marcar o horário.');
+                flash('ok', 'Combinado! A equipe Facilit Saúde vai falar com você para marcar o horário na clínica.');
                 redirect($volta);
             }
             if (!Auth::check()) {

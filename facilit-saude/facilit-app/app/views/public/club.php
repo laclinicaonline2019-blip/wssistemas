@@ -1,0 +1,5 @@
+<div class="wrap" style="padding:32px 0 56px;max-width:960px"><h1>Clube de Benefícios e Premiações</h1>
+<p style="font-size:1.1rem;max-width:62ch">Sua opinião é muito importante! Avalie seu atendimento e conheça nossas campanhas mensais de brindes e benefícios.</p>
+<p class="small muted" style="max-width:70ch">A avaliação é voluntária e deve ser sincera. Nenhum benefício depende da nota, da quantidade de estrelas ou do comentário, e ninguém precisa contar informações de saúde.</p>
+<?php if (!$list): ?><div class="caixa vazio"><?= icon('star') ?><p>Nenhuma campanha aberta agora. Volte em breve.</p></div><?php endif; ?>
+<div class="ofertas"><?php foreach ($list as $k): ?><a class="oferta" href="<?= url('clube/' . $k['id']) ?>"><?php if ($k['imagem']): ?><img src="<?= e(upload_url($k['imagem'])) ?>" alt="" loading="lazy" style="width:100%;height:150px;object-fit:cover"><?php endif; ?><h3><?= e($k['nome']) ?></h3><p class="quem"><?= e(strtok($k['brindes'], "\n")) ?></p><p class="onde" style="margin-bottom:14px"><?= $k['status'] === 'encerrada' || $k['fim'] < date('Y-m-d') ? 'Encerrada' : 'Até ' . date_br($k['fim'], false) ?></p></a><?php endforeach; ?></div></div>

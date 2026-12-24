@@ -17,7 +17,8 @@
             <span class="oferta-ic"><?= icon('tag') ?></span>
             <div style="flex:1;min-width:0">
               <a href="<?= url('oferta/' . $l['id'] . '-' . $l['slug']) ?>"><strong><?= e($l['titulo']) ?></strong></a>
-              <div class="small muted"><?= e($l['categoria']) ?><?= $l['estoque'] !== null ? ' — ' . (int)$l['estoque'] . ' vagas' : '' ?></div>
+              <div class="small muted"><?= e($l['categoria']) ?><?= $l['estoque'] !== null ? ' — ' . (int)$l['estoque'] . ' vagas' : '' ?><?= (int)$l['sessoes'] > 1 ? ' — ' . (int)$l['sessoes'] . ' sessões' : '' ?></div>
+              <?php if (!empty($l['campanha'])): ?><div class="small" style="color:var(--verde-esc)"><?= icon('tag', 'ic') ?> Campanha <?= e($l['campanha']) ?></div><?php elseif (!empty($l['campanha_fim'])): ?><div class="small" style="color:#7a5600">A condição da campanha acabou. Este é o preço normal.</div><?php endif; ?>
               <?php if (Auth::check()): ?><div class="small"><?php if ($l['preco_cheio'] > $l['preco']): ?><s class="muted"><?= money($l['preco_cheio']) ?></s> <?php endif; ?><strong><?= money($l['preco']) ?></strong></div><?php endif; ?>
             </div>
             <form method="post" action="<?= url('sacola/atualizar') ?>" class="qtd">

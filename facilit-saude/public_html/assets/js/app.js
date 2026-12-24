@@ -137,6 +137,77 @@
     });
   }
 
+  // Campanhas: rolagem automática, setas, pausa, carga aos poucos e contagem de visualizações
+  const blocos = $$('[data-carrossel],[data-camp-lista]');
+  blocos.forEach(sec => {
+    const trilho = $('[data-trilho]', sec) || sec;
+    const d = sec.dataset, vistas = new Set();
+    let proximo = +d.proximo, total = +d.total, carregando = false, fila = [], envio = 0;
+    const enviar = () => {
+      envio = 0;
+      if (!fila.length) return;
+      const corpo = new URLSearchParams({ _csrf: d.csrf, ids: fila.splice(0).join(',') });
+      fetch(d.vistas, { method: 'POST', body: corpo, keepalive: true }).catch(() => {});
+    };
+    const obs = window.IntersectionObserver ? new IntersectionObserver(es => es.forEach(e => {
+      const id = e.target.dataset.campanha;
+      if (!e.isIntersecting || vistas.has(id)) return;
+      vistas.add(id); fila.push(id); obs.unobserve(e.target);
+      if (!envio) envio = setTimeout(enviar, 1500);
+    }), { threshold: .6 }) : null;
+    const observar = () => obs && $$('[data-campanha]:not([data-obs])', trilho).forEach(c => { c.dataset.obs = 1; obs.observe(c); });
+    window.addEventListener('pagehide', enviar);
+    observar();
+    const mais = async () => {
+      if (carregando || proximo >= total) return;
+      carregando = true;
+      try {
+        const u = new URL(d.mais, location.href); u.searchParams.set('pular', proximo);
+        const r = await (await fetch(u, { headers: { 'Accept': 'application/json' } })).json();
+        trilho.insertAdjacentHTML('beforeend', r.html);
+        proximo = r.fim ? total : r.proximo;
+        observar();
+      } catch (e) { /* tenta de novo na próxima rolagem */ }
+      carregando = false;
+    };
+    const bt = $('[data-camp-mais]');
+    if (!sec.hasAttribute('data-carrossel')) {
+      if (bt) bt.addEventListener('click', async () => { await mais(); if (proximo >= total) bt.hidden = true; });
+      return;
+    }
+    const ant = $('[data-ant]', sec), prox = $('[data-prox]', sec), pausa = $('[data-pausa]', sec);
+    const passo = () => { const c = trilho.firstElementChild; return c ? c.offsetWidth + 16 : 280; };
+    const noFim = () => trilho.scrollLeft + trilho.clientWidth >= trilho.scrollWidth - 8;
+    const calmo = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const vai = x => trilho.scrollTo({ left: x, behavior: calmo ? 'auto' : 'smooth' });
+    const estado = () => { ant.disabled = trilho.scrollLeft < 8; prox.disabled = noFim() && proximo >= total; };
+    trilho.addEventListener('scroll', () => {
+      if (trilho.scrollLeft + trilho.clientWidth * 2 >= trilho.scrollWidth) mais().then(estado);
+      estado();
+    }, { passive: true });
+    ant.addEventListener('click', () => vai(trilho.scrollLeft - passo()));
+    prox.addEventListener('click', () => vai(trilho.scrollLeft + passo()));
+    let parado = calmo, sobre = false, toque = 0;
+    const seg = +d.segundos;
+    const rotulo = () => {
+      pausa.firstElementChild.textContent = parado ? '\u25B6' : '\u275A\u275A';
+      pausa.setAttribute('aria-pressed', parado ? 'true' : 'false');
+      pausa.setAttribute('aria-label', parado ? 'Ligar a rolagem automática' : 'Pausar a rolagem automática');
+    };
+    pausa.addEventListener('click', () => { parado = !parado; rotulo(); });
+    if (!seg || (proximo >= total && noFim())) pausa.hidden = true;
+    trilho.addEventListener('mouseenter', () => { sobre = true; });
+    trilho.addEventListener('mouseleave', () => { sobre = false; });
+    trilho.addEventListener('focusin', () => { sobre = true; });
+    trilho.addEventListener('focusout', () => { sobre = false; });
+    ['touchstart', 'touchmove', 'wheel'].forEach(ev => trilho.addEventListener(ev, () => { toque = Date.now(); }, { passive: true }));
+    if (seg) setInterval(() => {
+      if (parado || sobre || document.hidden || Date.now() - toque < 8000) return;
+      if (noFim()) { if (proximo >= total) vai(0); else mais(); } else vai(trilho.scrollLeft + passo());
+    }, seg * 1000);
+    rotulo(); estado();
+  });
+
   // Formulário de oferta: mostra o desconto e o valor líquido estimado
   const fo = $('[data-offer-form]');
   if (fo) {

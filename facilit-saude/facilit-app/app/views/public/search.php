@@ -52,7 +52,7 @@ if ($f['medico']) $ativos['medico'] = 'Médico: ' . $f['medico'];
           <?php foreach (array_diff_key($f, ['ordem' => 1, 'pagina' => 1]) as $k => $v): if ($v !== '') : ?><input type="hidden" name="<?= e($k) ?>" value="<?= e($v) ?>"><?php endif; endforeach; ?>
           <label for="ord" style="margin:0;white-space:nowrap">Ordenar por</label>
           <select id="ord" name="ordem" data-autosubmit style="width:auto">
-            <?php foreach (['relevancia' => 'Mais indicados', 'menor_preco' => 'Menor preço', 'maior_desconto' => 'Maior desconto', 'avaliacao' => 'Melhor avaliação', 'mais_vendidos' => 'Mais vendidos'] as $k => $v): ?>
+            <?php foreach (['relevancia' => 'Mais indicados', 'menor_preco' => 'Menor preço', 'maior_desconto' => 'Maior desconto', 'avaliacao' => 'Melhor avaliação', 'mais_vendidos' => 'Mais vendidos'] as $k => $v): if (!Auth::check() && in_array($k, ['menor_preco', 'maior_desconto'], true)) continue; ?>
               <option value="<?= $k ?>" <?= $f['ordem'] === $k ? 'selected' : '' ?>><?= $v ?></option>
             <?php endforeach; ?>
           </select>

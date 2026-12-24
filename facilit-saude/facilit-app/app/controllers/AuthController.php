@@ -120,7 +120,7 @@ final class AuthController
             'cpf' => self::fmtCpf($d['cpf']), 'telefone' => $d['telefone'], 'nascimento' => input('nascimento') ?: null,
             'bairro' => $bairro, 'cidade' => trim((string)input('cidade')) ?: setting('cidade_padrao', 'Fortaleza'),
             'uf' => mb_strtoupper(trim((string)input('uf')) ?: setting('uf_padrao', 'CE')),
-            'ativo' => 1, 'aceite_termos_em' => now(), 'created_at' => now(),
+            'ativo' => 1, 'aceite_termos_em' => now(), 'aceita_whatsapp_em' => input('aceita_whatsapp') ? now() : null, 'created_at' => now(),
         ]);
         Auth::login(DB::one('SELECT * FROM users WHERE id = ?', [$id]));
         flash('ok', 'Conta criada! Agora você vê os preços com desconto.');
@@ -159,6 +159,7 @@ final class AuthController
             'cidade' => trim((string)input('cidade')), 'uf' => mb_strtoupper(trim((string)input('uf'))),
         ];
         if (mb_strlen($c['nome']) < 3) $erros[] = 'Informe o nome da clínica.';
+        try { Contatos::exigir(['Nome da clínica' => $c['nome'], 'Complemento' => $c['complemento']]); } catch (RuntimeException $e) { $erros[] = $e->getMessage(); }
         if (!valid_cnpj($cnpj)) $erros[] = 'CNPJ inválido.';
         elseif (DB::value('SELECT COUNT(*) FROM clinics WHERE cnpj = ?', [self::fmtCnpj($cnpj)])) $erros[] = 'Este CNPJ já está associado.';
         foreach (['endereco' => 'endereço', 'bairro' => 'bairro', 'cidade' => 'cidade', 'uf' => 'UF', 'responsavel_tecnico' => 'responsável técnico'] as $k => $n) {

@@ -83,7 +83,8 @@ final class Orders
     }
 
     /** Carrega as linhas do carrinho com dados atuais do banco. */
-    public static function loadLines(array $cartItems): array
+    /** @param array $camps [offerId => campaignId] para itens adicionados a partir de uma campanha */
+    public static function loadLines(array $cartItems, array $camps = []): array
     {
         if (!$cartItems) return [];
         $ids = array_map('intval', array_keys($cartItems));
@@ -91,7 +92,16 @@ final class Orders
         $rows = DB::all("SELECT o.*, c.nome AS categoria, c.commission_pct AS cat_commission
                          FROM offers o JOIN categories c ON c.id = o.category_id
                          WHERE o.id IN ($in) AND o.ativo = 1", $ids);
-        foreach ($rows as &$r) $r['quantidade'] = max(1, (int)$cartItems[$r['id']]);
+        foreach ($rows as &$r) {
+            $r['quantidade'] = max(1, (int)$cartItems[$r['id']]);
+            $r['titulo'] = Contatos::limpar($r['titulo']);
+            $r += ['campaign_id' => null, 'condicoes' => null, 'campanha' => null, 'campanha_fim' => false];
+            if (empty($camps[$r['id']])) continue;
+            // O preço da campanha vale só enquanto ela está no ar; depois volta o preço normal, com aviso na sacola
+            $k = Campanhas::condicao((int)$camps[$r['id']], (int)$r['id']);
+            if ($k) $r = ['preco' => $k['preco_promo'], 'preco_cheio' => $k['preco_regular'], 'campaign_id' => $k['campaign_id'], 'condicoes' => Contatos::limpar($k['condicoes']), 'campanha' => $k['campanha']] + $r;
+            else $r['campanha_fim'] = true;
+        }
         return $rows;
     }
 
@@ -105,6 +115,10 @@ final class Orders
                         [$l['quantidade'], $l['id'], $l['quantidade']])->rowCount();
                     if (!$ok) throw new RuntimeException('Não há mais vagas suficientes para "' . $l['titulo'] . '".');
                 }
+                if (!empty($l['campaign_id']) && !DB::run('UPDATE campaign_items SET reservados = reservados + ? WHERE campaign_id = ? AND offer_id = ? AND ativo = 1 AND preco_promo = ? AND (quantidade IS NULL OR reservados + ? <= quantidade)',
+                    [$l['quantidade'], $l['campaign_id'], $l['id'], $l['preco'], $l['quantidade']])->rowCount()) {
+                    throw new RuntimeException('A quantidade da campanha para "' . $l['titulo'] . '" acabou ou o preço mudou. Confira a sacola.');
+                }
             }
             do { $codigo = 'FS' . date('ymd') . random_code(5, '0123456789'); }
             while (DB::value('SELECT COUNT(*) FROM orders WHERE codigo = ?', [$codigo]));
@@ -115,7 +129,7 @@ final class Orders
                 'subtotal' => $q['subtotal'], 'desconto' => $q['desconto'], 'total' => $q['total'],
                 'coupon_id' => $q['coupon']['id'] ?? null, 'cupom_custeado_por' => $q['coupon']['custeado_por'] ?? null,
                 'commission_pct' => $q['commission_pct'], 'commission_value' => $q['commission_value'], 'clinic_value' => $q['clinic_value'],
-                'gateway' => $gateway, 'voucher' => random_code(6), 'observacao' => $obs ? mb_substr($obs, 0, 1000) : null,
+                'gateway' => $gateway, 'voucher' => '', 'observacao' => $obs ? mb_substr($obs, 0, 1000) : null,
                 'valido_ate' => date('Y-m-d H:i:s', strtotime("+$validade days")), 'created_at' => now(),
             ]);
             foreach ($lines as $l) {
@@ -123,6 +137,8 @@ final class Orders
                     'order_id' => $id, 'offer_id' => $l['id'], 'titulo' => $l['titulo'], 'categoria' => $l['categoria'],
                     'quantidade' => $l['quantidade'], 'preco_unit' => $l['preco'], 'preco_cheio' => $l['preco_cheio'],
                     'total' => round((float)$l['preco'] * $l['quantidade'], 2),
+                    'sessoes' => max(1, (int)($l['sessoes'] ?? 1)), 'validade_dias' => (int)$l['validade_dias'] ?: null, 'preparo' => $l['preparo'] ?? null,
+                    'campaign_id' => $l['campaign_id'] ?? null, 'condicoes' => $l['condicoes'] ?? null,
                 ]);
             }
             return DB::one('SELECT * FROM orders WHERE id = ?', [$id]);
@@ -139,10 +155,10 @@ final class Orders
         return DB::all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', [$orderId]);
     }
 
-    /** Pagamento confirmado pelo gateway (idempotente). */
+    /** Pagamento confirmado pelo gateway (idempotente). Só aqui os vouchers são emitidos. */
     public static function markPaid(int $orderId, ?string $metodo = null, ?string $gwStatus = null): string
     {
-        return DB::tx(function () use ($orderId, $metodo, $gwStatus) {
+        $r = DB::tx(function () use ($orderId, $metodo, $gwStatus) {
             $o = self::find($orderId);
             if (!$o) return 'Pedido inexistente';
             if ($o['status'] === 'cancelado' && !$o['paid_at']) {
@@ -151,11 +167,11 @@ final class Orders
                 return 'Pago depois de cancelado: estornar';
             }
             if (!in_array($o['status'], ['aguardando_pagamento', 'expirado'], true)) return 'Já processado (' . $o['status'] . ')';
+            // Dois avisos do gateway ao mesmo tempo: só um passa daqui
+            if (!DB::run("UPDATE orders SET status = 'pago', paid_at = ?, updated_at = ?, forma_pagamento = ?, gateway_status = ? WHERE id = ? AND status = ?",
+                [now(), now(), $metodo ? strtolower($metodo) : $o['forma_pagamento'], $gwStatus, $orderId, $o['status']])->rowCount()) return 'Já processado';
             if ($o['status'] === 'expirado') self::reserveAgain($orderId); // pagou depois de expirar: tenta reservar de novo
-            DB::update('orders', [
-                'status' => 'pago', 'paid_at' => now(), 'updated_at' => now(),
-                'forma_pagamento' => $metodo ? strtolower($metodo) : $o['forma_pagamento'], 'gateway_status' => $gwStatus,
-            ], 'id = :id', ['id' => $orderId]);
+            Vouchers::issue($orderId);
             foreach (self::items($orderId) as $it) {
                 DB::run('UPDATE offers SET vendidos = vendidos + ? WHERE id = ?', [$it['quantidade'], $it['offer_id']]);
             }
@@ -165,9 +181,11 @@ final class Orders
             $cl = DB::one('SELECT c.email, u.email AS gestor FROM clinics c JOIN users u ON u.id = c.user_id WHERE c.id = ?', [$o['clinic_id']]);
             Mailer::send($cl['email'] ?: $cl['gestor'], 'Novo pedido pago ' . $o['codigo'] . ' — Facilit Saúde',
                 "Você recebeu um novo pedido pago de " . money($o['total']) . ".\n\nAceite e combine o horário com o paciente pelo painel:\n" . url('painel/pedido/' . $o['id']));
-            notify((int)$o['user_id'], null, 'Pagamento aprovado! A clínica vai confirmar seu atendimento.', 'pedido/' . $o['codigo'], 'pagamento');
+            notify((int)$o['user_id'], null, 'Pagamento aprovado! Seu voucher e os contatos da clínica já estão no pedido.', 'pedido/' . $o['codigo'], 'pagamento');
             return 'Pago';
         });
+        if ($r === 'Pago') Vouchers::deliver($orderId);
+        return $r;
     }
 
     public static function markRefunded(int $orderId, string $why = ''): string
@@ -176,6 +194,7 @@ final class Orders
         if (!$o || $o['status'] === 'estornado') return 'Ignorado';
         DB::update('orders', ['status' => 'estornado', 'canceled_at' => now(), 'updated_at' => now(),
             'motivo_cancelamento' => $o['motivo_cancelamento'] ?: ('Estorno: ' . $why)], 'id = :id', ['id' => $orderId]);
+        Vouchers::invalidar($orderId, 'estornado');
         if (!in_array($o['status'], ['cancelado', 'expirado'], true)) { // nesses casos a vaga já tinha voltado
             self::releaseStock($orderId);
             Referrals::onOrderCanceled($orderId);
@@ -241,6 +260,8 @@ final class Orders
     {
         foreach (self::items($orderId) as $it) {
             DB::run('UPDATE offers SET estoque = estoque + ? WHERE id = ? AND estoque IS NOT NULL', [$it['quantidade'], $it['offer_id']]);
+            if ($it['campaign_id']) DB::run('UPDATE campaign_items SET reservados = CASE WHEN reservados >= ? THEN reservados - ? ELSE 0 END WHERE campaign_id = ? AND offer_id = ?',
+                [$it['quantidade'], $it['quantidade'], $it['campaign_id'], $it['offer_id']]);
         }
     }
 
@@ -249,6 +270,7 @@ final class Orders
         foreach (self::items($orderId) as $it) {
             DB::run('UPDATE offers SET estoque = CASE WHEN estoque >= ? THEN estoque - ? ELSE 0 END WHERE id = ? AND estoque IS NOT NULL',
                 [$it['quantidade'], $it['quantidade'], $it['offer_id']]);
+            if ($it['campaign_id']) DB::run('UPDATE campaign_items SET reservados = reservados + ? WHERE campaign_id = ? AND offer_id = ?', [$it['quantidade'], $it['campaign_id'], $it['offer_id']]);
         }
     }
 
@@ -273,16 +295,16 @@ final class Orders
         $pac = DB::one('SELECT email, nome FROM users WHERE id = ?', [$o['user_id']]);
         Mailer::send($pac['email'], 'Seu atendimento foi agendado — Facilit Saúde',
             'Olá, ' . explode(' ', $pac['nome'])[0] . "!\n\nSeu atendimento do pedido " . $o['codigo'] . ' foi agendado para ' . date('d/m/Y \à\s H:i', $t)
-            . ".\nApresente o voucher " . $o['voucher'] . " na recepção.\n\nDetalhes: " . url('pedido/' . $o['codigo']));
+            . ".\nApresente o voucher " . Vouchers::formatar($o['voucher']) . " na recepção.\n\nDetalhes: " . url('pedido/' . $o['codigo']));
     }
 
-    public static function complete(array $o, string $voucher): void
+    /** Registra o uso de um voucher do pedido. O pedido vira "realizado" quando todos forem usados. */
+    public static function complete(array $o, string $voucher, int $sessao = 0): string
     {
         if (!in_array($o['status'], ['pago', 'confirmado', 'agendado'], true)) throw new RuntimeException('Este pedido não pode ser finalizado.');
-        if (!hash_equals(strtoupper($o['voucher']), strtoupper(trim($voucher)))) throw new RuntimeException('Código do voucher não confere.');
-        DB::update('orders', ['status' => 'realizado', 'done_at' => now(), 'updated_at' => now()], 'id = :id', ['id' => $o['id']]);
-        Referrals::onOrderDone((int)$o['id']);
-        notify((int)$o['user_id'], null, 'Atendimento realizado! Conte como foi e avalie a clínica.', 'pedido/' . $o['codigo'], 'avaliacao');
+        $v = Vouchers::porCodigo($voucher);
+        if (!$v || (int)$v['order_id'] !== (int)$o['id']) throw new RuntimeException('Código do voucher não confere.');
+        return Vouchers::usar($v, (int)$o['clinic_id'], $sessao ?: (int)$v['usadas'] + 1, 'codigo');
     }
 
     /** Cancelamento (pela clínica, pelo paciente ou pelo admin). Estorna se já estava pago. */
@@ -292,10 +314,13 @@ final class Orders
             throw new RuntimeException('Este pedido não pode mais ser cancelado.');
         }
         // Reserva o cancelamento antes de falar com o gateway: dois cliques não estornam nem devolvem a vaga duas vezes
-        if (!DB::run("UPDATE orders SET status = 'cancelado', canceled_at = ?, updated_at = ?, motivo_cancelamento = ? WHERE id = ? AND status = ?",
+        $semUso = $por === 'admin' ? '' : ' AND NOT EXISTS (SELECT 1 FROM voucher_uses x JOIN vouchers v ON v.id = x.voucher_id WHERE v.order_id = orders.id)';
+        if ($semUso && Vouchers::usou((int)$o['id'])) throw new RuntimeException('Já houve atendimento neste pedido. Para devolver a parte não usada, fale com a equipe Facilit Saúde.');
+        if (!DB::run("UPDATE orders SET status = 'cancelado', canceled_at = ?, updated_at = ?, motivo_cancelamento = ? WHERE id = ? AND status = ?$semUso",
             [now(), now(), "[$por] " . mb_substr($motivo, 0, 200), $o['id'], $o['status']])->rowCount()) {
             throw new RuntimeException('Este pedido acabou de mudar de situação. Atualize a página.');
         }
+        Vouchers::invalidar((int)$o['id'], 'cancelado');
         $estornado = false;
         if ($o['status'] !== 'aguardando_pagamento') {
             $clinic = DB::one('SELECT * FROM clinics WHERE id = ?', [$o['clinic_id']]);
@@ -306,7 +331,10 @@ final class Orders
             }
         }
         $novo = $estornado ? 'estornado' : 'cancelado';
-        if ($estornado) DB::update('orders', ['status' => 'estornado', 'updated_at' => now()], 'id = :id', ['id' => $o['id']]);
+        if ($estornado) {
+            DB::update('orders', ['status' => 'estornado', 'updated_at' => now()], 'id = :id', ['id' => $o['id']]);
+            Vouchers::invalidar((int)$o['id'], 'estornado');
+        }
         self::releaseStock((int)$o['id']);
         Referrals::onOrderCanceled((int)$o['id']);
         if ($o['status'] === 'aguardando_pagamento') self::voidCharge($o);

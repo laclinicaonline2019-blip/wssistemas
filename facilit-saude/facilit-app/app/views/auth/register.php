@@ -4,7 +4,7 @@
     <ul>
       <li><?= icon('check') ?>Compare consultas e exames das clínicas do seu bairro</li>
       <li><?= icon('check') ?>Pague por Pix ou cartão, com voucher na hora</li>
-      <li><?= icon('check') ?>Combine o horário direto com a clínica pelo chat</li>
+      <li><?= icon('check') ?>Depois de pagar, combine o horário com a clínica</li>
       <li><?= icon('check') ?>Cadastro gratuito, sem mensalidade</li>
     </ul>
   </div>
@@ -29,6 +29,7 @@
         <div class="campo"><label for="password_confirmation">Repita a senha</label><input id="password_confirmation" type="password" name="password_confirmation" required minlength="8" autocomplete="new-password"></div>
       </div>
       <label class="check campo"><input type="checkbox" name="termos" value="1" required> <span>Li e aceito os <a href="<?= url('termos') ?>" target="_blank">termos de uso e a política de privacidade</a>.</span></label>
+      <label class="check campo"><input type="checkbox" name="aceita_whatsapp" value="1"> <span>Quero receber voucher e avisos dos meus pedidos pelo WhatsApp (opcional).</span></label>
       <button class="btn btn-verde btn-bloco btn-lg">Criar conta</button>
       <p class="small muted" style="text-align:center;margin:14px 0 0">Já tem conta? <a href="<?= url('entrar') ?>">Entrar</a></p>
     </form>

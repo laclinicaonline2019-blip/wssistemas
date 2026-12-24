@@ -20,7 +20,7 @@ final class Cart
     }
 
     /** @return bool false se o item é de outra clínica e $replace não foi pedido */
-    public static function add(array $offer, int $qty = 1, bool $replace = false): bool
+    public static function add(array $offer, int $qty = 1, bool $replace = false, ?int $campaignId = null): bool
     {
         $c = self::get();
         if ($c['clinic_id'] && (int)$c['clinic_id'] !== (int)$offer['clinic_id'] && $c['items']) {
@@ -32,6 +32,7 @@ final class Cart
         $novo = min(10, $atual + max(1, $qty));
         if ($offer['estoque'] !== null) $novo = min($novo, max(0, (int)$offer['estoque']));
         if ($novo > 0) $c['items'][$offer['id']] = $novo;
+        if ($novo > 0 && $campaignId) $c['camp'][$offer['id']] = $campaignId;
         $_SESSION['cart'] = $c;
         return true;
     }
@@ -39,10 +40,17 @@ final class Cart
     public static function setQty(int $offerId, int $qty): void
     {
         $c = self::get();
-        if ($qty <= 0) unset($c['items'][$offerId]);
+        if ($qty <= 0) unset($c['items'][$offerId], $c['camp'][$offerId]);
         else $c['items'][$offerId] = min(10, $qty);
         if (!$c['items']) $c = ['clinic_id' => null, 'items' => [], 'cupom' => null];
         $_SESSION['cart'] = $c;
+    }
+
+    /** Linhas da sacola com o preço que vale agora (da campanha, se ela ainda estiver no ar). */
+    public static function lines(): array
+    {
+        $c = self::get();
+        return Orders::loadLines($c['items'], $c['camp'] ?? []);
     }
 
     public static function setCoupon(?string $code): void
