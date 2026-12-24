@@ -77,7 +77,12 @@ export const scenarios = {
   // Médico: atende o paciente que chegou (cenário "recepcao"), registra o prontuário, finaliza e pede exames.
   async medico(page, { base }) {
     await login(page, base, 'medica@demo.aivexa.local');
-    await page.goto(base + '/atendimento');
+    await page.goto(base + '/atendimento', { waitUntil: 'networkidle' });
+    // Depois do último horário do dia, a recepção agenda no próximo dia com vaga: procura a partir de hoje.
+    const today = new Date(await page.inputValue('#ws-date') + 'T12:00:00Z');
+    for (let i = 1; i <= 10 && !(await page.getByText('Paciente Teste E2E').count()); i++) {
+      await page.goto(base + '/atendimento?date=' + new Date(today.getTime() + i * 86400000).toISOString().slice(0, 10), { waitUntil: 'networkidle' });
+    }
     await expectText(page, 'Paciente Teste E2E');
     await pause(page);
     const row = page.locator('tr', { hasText: 'Paciente Teste E2E' }).last();
