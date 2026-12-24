@@ -245,4 +245,28 @@ export const scenarios = {
     await expectText(page, 'dois fatores');
     await pause(page, 1500);
   },
+
+  // Marketing: perfil, seis agentes (MOCK), aprovação e vídeo sem apresentador gravado no navegador.
+  async marketing(page, { base }) {
+    await login(page, base, 'admin@demo.aivexa.local');
+    await page.goto(base + '/marketing/perfil', { waitUntil: 'networkidle' });
+    await page.fill('#mp-offer', 'Consultas de cardiologia e check-up');
+    await page.fill('#f-region', 'Campinas/SP');
+    await nav(page, () => page.click('button:has-text("Salvar perfil")'));
+    await page.fill('#f-title', 'Check-up de início de ano');
+    await page.fill('#f-budget', '150000');
+    await page.fill('#mk-obj', 'Agendar consultas de check-up em janeiro');
+    await nav(page, () => page.click('button:has-text("acionar os agentes")'));
+    await eventually(page, 'Aprovação da divulgação', 40);
+    if (await page.locator('[data-video-record]').count()) throw new Error('Vídeo liberado antes da aprovação');
+    page.once('dialog', (d) => d.accept());
+    await page.check('input[name=reviewed]');
+    await nav(page, () => page.click('button:has-text("Aprovar divulgação")'));
+    await expectText(page, 'Material liberado');
+    const [file] = await Promise.all([page.waitForEvent('download', { timeout: 60000 }), page.click('[data-video-record]')]);
+    if (!/\.(mp4|webm)$/.test(file.suggestedFilename())) throw new Error('Arquivo inesperado: ' + file.suggestedFilename());
+    if (process.env.KEEP_VIDEO) await file.saveAs(process.env.KEEP_VIDEO);
+    await expectText(page, 'Vídeo pronto');
+    await pause(page, 1500);
+  },
 };

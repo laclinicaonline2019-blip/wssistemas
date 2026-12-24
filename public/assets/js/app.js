@@ -97,7 +97,7 @@
     var seconds = +auto.getAttribute('data-autorefresh') || 20;
     setInterval(function () {
       var a = document.activeElement;
-      var busy = a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA') || $('.dropdown.is-open');
+      var busy = a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA') || $('.dropdown.is-open') || document.body.hasAttribute('data-busy');
       if (!busy && document.visibilityState === 'visible') window.location.reload();
     }, seconds * 1000);
   }

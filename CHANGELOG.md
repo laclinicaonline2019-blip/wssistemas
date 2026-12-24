@@ -2,6 +2,14 @@
 
 Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) · versionamento semântico.
 
+## [Não lançado] — Fase 21: marketing com agentes de IA
+
+### Adicionado
+- **Marketing** (`docs/MARKETING.md`), separado por empresa: agentes de concorrentes (pesquisa na web com fontes), copy,
+  criativos, vídeo, tráfego pago e organização, mais análise dos resultados informados.
+- **Aprovação obrigatória** do conteúdo exato (hash, autor e data) antes de liberar textos e vídeo; permissão `marketing.aprovar`.
+- **Vídeo sem apresentador**: textos animados, fotos e narração por IA, gravado no navegador.
+
 ## [1.0.1] — 2026-10-03
 
 ### Adicionado

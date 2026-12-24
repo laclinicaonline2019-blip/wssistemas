@@ -56,7 +56,7 @@ comportamento verificado. Cada teste roda em transação (RefreshDatabase).
 
 ### Ponta a ponta no navegador (`tests/e2e`)
 
-Seis cenários usando **só a interface**, como um usuário real, sobre a base de demonstração (dados fictícios):
+Sete cenários usando **só a interface**, como um usuário real, sobre a base de demonstração (dados fictícios):
 
 | Cenário | O que faz |
 |---|---|
@@ -66,6 +66,7 @@ Seis cenários usando **só a interface**, como um usuário real, sobre a base d
 | `whatsapp` | conversa MOCK: pedido de agendamento (IA responde), foto de pedido de exame (lida, não verificada), conferência, "atendente" pausa a IA |
 | `portal` | recepção gera o link, paciente cria a senha, vê documentos e agenda online |
 | `gestao` | painel, relatório, central de segurança, IA, assinatura; super admin barrado sem 2FA |
+| `marketing` | perfil, seis agentes MOCK, aprovação e gravação do vídeo no navegador |
 
 ```bash
 php artisan migrate:fresh --seed && php artisan db:seed --class=DemoSeeder

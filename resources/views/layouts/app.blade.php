@@ -55,6 +55,7 @@
                 {!! $nav('messaging.inbox', ['messaging.inbox', 'messaging.threads.*'], 'chat', 'Conversas WhatsApp', $can('ia.conversas')) !!}
                 {!! $nav('ai.media.index', 'ai.media.*', 'file', 'Documentos recebidos', $can('ia.conversas')) !!}
                 {!! $nav('ai.settings', 'ai.settings', 'activity', 'Atendimento IA', $can('ia.configurar')) !!}
+                {!! $nav('marketing.index', 'marketing.*', 'chart', 'Marketing', $can('marketing.visualizar')) !!}
             </ul>
             @php
                 $adminNav = implode('', [

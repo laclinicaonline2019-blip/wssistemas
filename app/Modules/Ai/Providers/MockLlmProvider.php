@@ -8,8 +8,19 @@ use App\Modules\Ai\Models\AiConfig;
  * MOCK: sem IA real (demonstração). Responde de forma fixa e, se o paciente fala em
  * agendar, consulta os médicos pela ferramenta — o mesmo caminho da IA real.
  */
-class MockLlmProvider implements LlmProvider
+class MockLlmProvider implements ContentWriter, LlmProvider
 {
+    /** MOCK: entrega simulada e identificada; JSON quando o agente pede o roteiro do vídeo. */
+    public function compose(AiConfig $config, string $system, string $prompt, int $webSearches, callable $onRequest): array
+    {
+        $onRequest(['provider' => 'mock', 'model' => 'mock', 'stop_reason' => 'end_turn']);
+        $text = str_contains($system, '{"cenas"')
+            ? json_encode(['cenas' => [['texto' => '[MOCK] Sua saúde merece atenção', 'narracao' => 'Texto simulado.', 'segundos' => 3], ['texto' => '[MOCK] Agende sua consulta', 'narracao' => '', 'segundos' => 3]], 'legenda' => '[MOCK] Legenda de demonstração'], JSON_UNESCAPED_UNICODE)
+            : '**[MOCK]** Entrega simulada, sem IA real. Configure o provedor em *Atendimento IA* para gerar conteúdo de verdade.';
+
+        return ['text' => $text, 'sources' => []];
+    }
+
     /** MOCK: leitura simulada e identificada — nunca é usada como dado real. */
     public function extractDocument(AiConfig $config, string $instructions, string $bytes, string $mime, array $schema, callable $onRequest): array
     {

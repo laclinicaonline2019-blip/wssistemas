@@ -19,7 +19,7 @@ use Psr\Http\Client\ClientInterface;
  * - Recusa por política: fallback no servidor ("default") e, se ainda assim recusar, a conversa
  *   vai para a equipe.
  */
-class ClaudeProvider implements LlmProvider
+class ClaudeProvider implements ContentWriter, LlmProvider
 {
     public const MAX_STEPS = 8;
 
@@ -82,14 +82,91 @@ class ClaudeProvider implements LlmProvider
         return is_array($data) ? $data : throw new AiProviderException('A IA devolveu um formato inválido.');
     }
 
-    private function client(AiConfig $config): Client
+    /** Texto longo + busca na web do próprio provedor (server tool); "pause_turn" é retomado reenviando a resposta. */
+    public function compose(AiConfig $config, string $system, string $prompt, int $webSearches, callable $onRequest): array
+    {
+        $client = $this->client($config, 280.0, 0);
+        $model = $config->modelName();
+        $fallback = in_array($model, self::FALLBACK_MODELS, true);
+        $messages = [['role' => 'user', 'content' => $prompt]];
+        // "direct": busca simples, sem execução de código no servidor (não há contêiner para manter entre as retomadas).
+        $tools = $webSearches > 0 ? [['type' => 'web_search_20260318', 'name' => 'web_search', 'maxUses' => $webSearches, 'allowedCallers' => ['direct']]] : null;
+        $text = '';
+        $cited = $found = [];
+
+        for ($turn = 0; $turn < 4; $turn++) {
+            $started = microtime(true);
+            try {
+                /** @var BetaMessage $response */
+                $response = $client->beta->messages->create(
+                    maxTokens: 16000,
+                    messages: $messages,
+                    model: $model,
+                    outputConfig: ['effort' => 'medium'],
+                    system: $system,
+                    tools: $tools,
+                    fallbacks: $fallback ? 'default' : null,
+                    betas: $fallback ? ['server-side-fallback-2026-07-01'] : null,
+                );
+            } catch (APIStatusException|APIConnectionException $e) {
+                $onRequest(['provider' => 'claude', 'model' => $model, 'latency_ms' => (int) ((microtime(true) - $started) * 1000), 'error' => mb_substr($e->getMessage(), 0, 500)]);
+                throw new AiProviderException($e instanceof APIStatusException ? 'Anthropic recusou a chamada: '.mb_substr($e->getMessage(), 0, 200) : 'Sem conexão com a API da Anthropic.', 0, $e);
+            }
+
+            $onRequest(['provider' => 'claude', 'model' => $response->model, 'input_tokens' => $response->usage->inputTokens, 'output_tokens' => $response->usage->outputTokens,
+                'cache_read_tokens' => (int) $response->usage->cacheReadInputTokens, 'stop_reason' => $response->stopReason, 'latency_ms' => (int) ((microtime(true) - $started) * 1000)]);
+
+            foreach ($response->content as $block) {
+                if ($block->type === 'text') {
+                    $text .= $block->text;
+                    foreach ($block->citations ?? [] as $c) {
+                        if (($c->type ?? '') === 'web_search_result_location') {
+                            $cited[$c->url] = (string) $c->title;
+                        }
+                    }
+                } elseif ($block->type === 'web_search_tool_result' && is_array($block->content)) { // erro de busca vem como objeto
+                    foreach ($block->content as $r) {
+                        $found[$r->url] = (string) $r->title;
+                    }
+                }
+            }
+
+            if ($response->stopReason === 'pause_turn') {
+                $messages[] = ['role' => 'assistant', 'content' => $response->content];
+
+                continue;
+            }
+            if ($response->stopReason !== 'end_turn' || trim($text) === '') {
+                throw new AiProviderException($response->stopReason === 'refusal' ? 'A IA recusou este pedido.' : 'A IA não concluiu o texto ('.$response->stopReason.').');
+            }
+
+            return ['text' => trim($text), 'sources' => self::sources($cited ?: $found)];
+        }
+
+        throw new AiProviderException('A pesquisa da IA demorou demais. Tente novamente.');
+    }
+
+    /** @param array<string, string> $map url → título */
+    private static function sources(array $map): array
+    {
+        $out = [];
+        foreach ($map as $url => $title) {
+            if (preg_match('#^https?://#i', $url)) {
+                $out[] = ['url' => $url, 'title' => mb_substr($title ?: $url, 0, 200)];
+            }
+        }
+
+        return array_slice($out, 0, 20);
+    }
+
+    private function client(AiConfig $config, float $timeout = 90.0, int $retries = 2): Client
     {
         $key = $config->apiKey();
         if (! $key) {
             throw new AiProviderException('Chave da API da Anthropic não configurada.');
         }
 
-        return new Client(apiKey: $key, authToken: '', baseUrl: (string) config('services.anthropic.base_url'), requestOptions: array_filter(['timeout' => 90.0, 'maxRetries' => 2, 'transporter' => $this->transporter]));
+        return new Client(apiKey: $key, authToken: '', baseUrl: (string) config('services.anthropic.base_url'), requestOptions: array_filter(['timeout' => $timeout, 'maxRetries' => $retries, 'transporter' => $this->transporter], fn ($v) => $v !== null));
     }
 
     private function loop(Client $client, AiConfig $config, string $model, array $messages, array $system, array $toolDefs, callable $execute, callable $onRequest): AgentResult
