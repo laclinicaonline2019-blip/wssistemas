@@ -22,6 +22,7 @@ final class Fechamento
                               WHERE r.status = 'atendido' AND r.forma = 'clinica' AND r.closing_id IS NULL") as $c) {
                 self::close((int)$c['id'], Periodo::limites(Periodo::tipo($c['fechamento_ciclo']), $hoje)[0]);
             }
+            Central::diario();
             foreach (DB::all("SELECT DISTINCT clinic_id FROM closings WHERE status IN ('aberto','parcial') AND vencimento < ?", [$hoje]) as $r) self::syncDebt((int)$r['clinic_id']);
         } catch (Throwable $e) {
             set_setting('rotina_financeira_em', ''); // tenta de novo no próximo acesso

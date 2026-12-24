@@ -1,11 +1,13 @@
 <?php
 $u = Auth::user();
-$isAdmin = $u['role'] === 'admin';
+$ger = Auth::gerenciando(); // administrador dentro do painel de uma clínica
+$isAdmin = $u['role'] === 'admin' && !$ger;
 $path = '/' . trim(substr((string)parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH), strlen(rtrim((string)parse_url(base_url(), PHP_URL_PATH), '/'))), '/');
 $active = fn(string $p, bool $exact = false) => ($exact ? $path === $p : str_starts_with($path, $p)) ? ' ativo' : '';
 if ($isAdmin) {
     $menu = [
         ['/admin', 'chart', 'Visão geral', true, null],
+        ['/admin/orcamentos', 'chat', 'Central de Orçamentos', false, (int)DB::value("SELECT COUNT(*) FROM quotes WHERE status = 'novo'") ?: null],
         ['/admin/clinicas', 'building', 'Clínicas', false, (int)DB::value("SELECT COUNT(*) FROM clinics WHERE status = 'pendente'")],
         ['/admin/pedidos', 'doc', 'Pedidos', false, null],
         ['/admin/indicadores', 'chart', 'Indicadores', false, null],
@@ -18,7 +20,10 @@ if ($isAdmin) {
         ['/admin/recebimentos', 'card', 'Receber das clínicas', false, (int)DB::value("SELECT COUNT(*) FROM closings WHERE status IN ('aberto','parcial') AND vencimento < ?", [date('Y-m-d')]) ?: null],
         ['/admin/conciliacao', 'check', 'Conciliação', false, Conciliacao::abertas() ?: null],
         ['/admin/premiacao', 'star', Premiacao::ativo() ? 'Sorteio mensal' : 'Sorteio (desligado)', false, null],
-        ['/admin/categorias', 'list', 'Serviços (categorias)', false, (int)DB::value('SELECT COUNT(*) FROM categories WHERE criada_por_clinic_id IS NOT NULL AND created_at > ?', [date('Y-m-d H:i:s', strtotime('-14 days'))]) ?: null],
+        ['/admin/categorias', 'list', 'Serviços e Categorias', false, (int)DB::value("SELECT COUNT(*) FROM categories WHERE situacao = 'pendente'") ?: null],
+        ['/admin/procedimentos', 'flask', 'Procedimentos', false, (int)DB::value("SELECT (SELECT COUNT(*) FROM procedures WHERE status = 'pendente') + (SELECT COUNT(*) FROM offers WHERE habilitacao = 'pendente')") ?: null],
+        ['/admin/banners', 'home', 'Página inicial e banners', false, null],
+        ['/admin/importar', 'doc', 'Importar planilha', false, null],
         ['/admin/comissoes', 'wallet', 'Taxas de comissão', false, null],
         ['/admin/avaliacoes', 'star', 'Avaliações', false, null],
         ['/admin/cupons', 'tag', 'Cupons de desconto', false, null],
@@ -26,6 +31,7 @@ if ($isAdmin) {
         ['/admin/configuracoes', 'settings', 'Pagamentos e ajustes', false, null],
         ['/admin/eventos', 'link', 'Avisos dos gateways', false, null],
     ];
+    $menu = array_filter($menu, fn($m) => Auth::adminMenu($m[0]));
 } else {
     $cl = Auth::clinic();
     $novos = (int)DB::value("SELECT COUNT(*) FROM orders WHERE clinic_id = ? AND status = 'pago'", [$cl['id']]);
@@ -39,7 +45,7 @@ if ($isAdmin) {
         ['/painel/orcamentos', 'chat', 'Orçamentos', false, (int)DB::value("SELECT COUNT(*) FROM referrals WHERE clinic_id = ? AND status = 'enviado'", [$cl['id']]) ?: null],
         ['/painel/ofertas', 'tag', 'Procedimentos e preços', false, null],
         ['/painel/servicos', 'list', 'Serviços oferecidos', false, null],
-        ['/painel/medicos', 'stethoscope', 'Médicos', false, null],
+        ['/painel/medicos', 'stethoscope', 'Profissionais', false, null],
         ['/painel/avaliacoes', 'star', 'Avaliações', false, $semResp ?: null],
         ['/painel/fotos', 'eye', 'Fotos da clínica', false, null],
         ['/painel/financeiro', 'wallet', 'Financeiro', false, null],
@@ -47,7 +53,12 @@ if ($isAdmin) {
         ['/painel/recebimento', 'card', 'Recebimento (split)', false, null],
         ['/painel/comissoes', 'tag', 'Taxas de comissão', false, $avisoCom ?: null],
         ['/painel/perfil', 'building', 'Perfil da clínica', false, null],
+        ['/painel/importar', 'doc', 'Importar planilha', false, null],
+        ['/painel/unidades', 'pin', 'Unidades', false, null],
+        ['/painel/equipe', 'users', 'Equipe', false, null],
     ];
+    $menu = array_filter($menu, fn($m) => Auth::clinicaMenu($m[0]));
+    $unid = $ger ? [] : Auth::unidades();
 }
 ?><!doctype html>
 <html lang="pt-BR">
@@ -66,6 +77,7 @@ if ($isAdmin) {
 <div class="painel">
   <aside class="lateral" id="lateral">
     <a class="marca" href="<?= url($isAdmin ? 'admin' : 'painel') ?>"><img src="<?= asset('img/symbol.png') ?>" alt=""><span>Facilit <b>Saúde</b></span></a>
+    <?php if (!$isAdmin && count($unid) > 1): ?><form class="troca-unid" method="post" action="<?= url('painel/unidade') ?>"><?= csrf_field() ?><label for="tu">Unidade</label><select id="tu" name="unidade" data-autosubmit><?php foreach ($unid as $x): ?><option value="<?= (int)$x['id'] ?>" <?= (int)$x['id'] === (int)$cl['id'] ? 'selected' : '' ?>><?= e($x['nome']) ?></option><?php endforeach; ?></select></form><?php endif; ?>
     <nav>
       <?php foreach ($menu as [$p, $ic, $label, $exact, $cnt]): ?>
         <a class="nav<?= $active($p, $exact) ?>" href="<?= url($p === '/painel/pedido' ? 'painel/pedidos' : $p) ?>"><?= icon($ic) ?><?= e($label) ?><?php if ($cnt): ?><span class="cnt"><?= $cnt ?></span><?php endif; ?></a>
@@ -81,6 +93,7 @@ if ($isAdmin) {
   </aside>
   <div class="principal">
     <button class="btn btn-linha btn-sm menu-mobile" type="button" data-toggle-menu style="margin-bottom:12px"><?= icon('menu') ?>Menu</button>
+    <?php if ($ger): ?><div class="barra-ger"><span><?= icon('shield', 'ic') ?> Você está gerenciando <strong><?= e($cl['nome']) ?></strong> como administrador. Tudo fica na auditoria.<?= (int)$cl['autoriza_admin'] ? '' : ' Preços e ofertas estão bloqueados até a clínica autorizar.' ?></span><form method="post" action="<?= url('admin/sair-da-clinica') ?>"><?= csrf_field() ?><button class="btn btn-sm">Sair da clínica</button></form></div><?php endif; ?>
     <?php foreach (flashes() as $m): ?><div class="flash flash-<?= e($m['type']) ?>" role="status"><?= e($m['msg']) ?></div><?php endforeach; ?>
     <?= $content ?>
   </div>

@@ -1,0 +1,6 @@
+<div class="wrap" style="padding:28px 0 56px;max-width:900px">
+  <div class="cab-pag"><div><h1>Meus orçamentos</h1></div><a class="btn btn-verde" href="<?= url('pedir-orcamento') ?>"><?= icon('plus') ?>Pedir orçamento</a></div>
+  <?php if (!$list && !$ref): ?><div class="caixa vazio"><?= icon('chat') ?><p><strong>Você ainda não pediu orçamento.</strong></p></div><?php endif; ?>
+  <?php foreach ($list as $q): $s = Central::STATUS[$q['status']]; ?><a class="caixa linha-link" href="<?= url('proposta/' . $q['token']) ?>"><span><strong>Orçamento <?= e($q['codigo']) ?></strong><br><span class="small muted">Pedido em <?= date_br($q['created_at'], false) ?><?= $q['valido_ate'] ? ', vale até ' . date_br($q['valido_ate'], false) : '' ?></span></span><span class="st st-<?= $s[1] ?>"><?= $s[0] ?></span></a><?php endforeach; ?>
+  <?php foreach ($ref as $r): ?><a class="caixa linha-link" href="<?= url('orcamento/' . $r['grupo']) ?>"><span><strong><?= e($r['servico']) ?></strong><br><span class="small muted">Pedido em <?= date_br($r['created_at'], false) ?></span></span><span class="st st-<?= (int)$r['respostas'] ? 'ok' : 'warn' ?>"><?= (int)$r['respostas'] ? (int)$r['respostas'] . ' resposta(s)' : 'Aguardando' ?></span></a><?php endforeach; ?>
+</div>

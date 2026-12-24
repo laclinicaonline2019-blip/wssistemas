@@ -1,0 +1,2 @@
+<?php /** @var array $res ; callable $qs */ if ($res['pages'] < 2) return; $a = $res['page']; $n = $res['pages']; ?>
+<nav class="paginacao" aria-label="Páginas"><?php for ($i = 1, $p = 0; $i <= $n; $i++): if ($i !== 1 && $i !== $n && abs($i - $a) > 2) continue; if ($p && $i - $p > 1): ?><span>…</span><?php endif; $p = $i; if ($i === $a): ?><span class="atual" aria-current="page"><?= $i ?></span><?php else: ?><a href="<?= $qs(['pagina' => $i]) ?>"><?= $i ?></a><?php endif; endfor; ?></nav>

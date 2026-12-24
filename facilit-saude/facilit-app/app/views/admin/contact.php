@@ -1,6 +1,6 @@
 <p><a href="<?= url('admin/whatsapp') ?>"><?= icon('back', 'ic') ?> Clientes WhatsApp</a></p>
 <div class="cab-pag"><div><h1><?= e($c['nome']) ?></h1><p><?= e($c['telefone']) ?>, <?= Contacts::originLabel($c['origem']) ?>, cliente desde <?= date_br($c['created_at'], false) ?></p></div>
-  <a class="btn btn-verde" target="_blank" rel="noopener" href="<?= e(wa_link($c['telefone'], 'Olá, ' . explode(' ', $c['nome'])[0] . '! Aqui é da Facilit Saúde.')) ?>"><?= icon('whatsapp') ?>Abrir conversa</a></div>
+  <a class="btn btn-verde" target="_blank" rel="noopener" href="<?= e(wa_link($c['telefone'], 'Olá, ' . explode(' ', $c['nome'])[0] . '! Aqui é da Facilit Saúde.')) ?>"><?= icon('whatsapp') ?>Abrir conversa</a> <a class="btn" href="<?= url('admin/orcamentos/novo', ['contato' => $c['id']]) ?>">Abrir orçamento na Central</a></div>
 <div class="grid-2" style="gap:16px;align-items:start">
   <div>
     <form class="caixa" method="post" action="<?= url('admin/whatsapp/' . $c['id']) ?>"><?= csrf_field() ?><input type="hidden" name="acao" value="pedido">

@@ -62,6 +62,7 @@ final class Installer
             'role' => 'admin', 'nome' => $adminNome, 'email' => mb_strtolower($adminEmail),
             'password_hash' => password_hash($adminSenha, PASSWORD_DEFAULT), 'ativo' => 1, 'created_at' => now(),
         ]);
+        Upgrade::catalogo();
     }
 
     /** Dados de demonstração: 5 clínicas em Fortaleza com médicos e procedimentos. */
@@ -160,8 +161,9 @@ final class Installer
         ]);
 
         // Serviços declarados por cada clínica = categorias das ofertas
+        Procedimentos::ligarOfertas();
+        self::seedDemoNovas($ids);
         foreach (DB::all('SELECT DISTINCT clinic_id, category_id FROM offers') as $r) DB::insert('clinic_services', $r);
-
         self::seedDemoReviews($ids);
         self::seedDemoCampaigns($ids);
 
@@ -171,6 +173,27 @@ final class Installer
             'telefone' => '(85) 99999-0000', 'bairro' => 'Aldeota', 'cidade' => 'Fortaleza', 'uf' => 'CE',
             'ativo' => 1, 'aceite_termos_em' => now(), 'created_at' => now(),
         ]);
+    }
+
+    /** Equipe, coordenadas aproximadas dos bairros, fisioterapia, odontologia, estética e uma filial em Maceió. */
+    private static function seedDemoNovas(array $ids): void
+    {
+        $geo = [[-3.7390, -38.4990], [-3.8310, -38.4920], [-3.7260, -38.4930], [-3.7760, -38.5650], [-3.7360, -38.4760]];
+        $sem = ['seg' => ['07:00', '18:00'], 'ter' => ['07:00', '18:00'], 'qua' => ['07:00', '18:00'], 'qui' => ['07:00', '18:00'], 'sex' => ['07:00', '18:00'], 'sab' => ['07:00', '12:00']];
+        foreach ($ids as $i => $id) {
+            DB::update('clinics', ['lat' => $geo[$i][0], 'lng' => $geo[$i][1], 'horarios' => json_encode($sem), 'responsavel_tecnico' => 'Dra. Ana Ribeiro', 'registro_conselho' => 'CRM-CE 12345'], 'id = :id', ['id' => $id]);
+            DB::insert('clinic_users', ['clinic_id' => $id, 'user_id' => DB::value('SELECT user_id FROM clinics WHERE id = ?', [$id]), 'papel' => 'responsavel', 'ativo' => 1, 'created_at' => now()]);
+        }
+        $m = DB::one('SELECT * FROM clinics WHERE id = ?', [$ids[0]]);
+        $filial = DB::insert('clinics', ['user_id' => $m['user_id'], 'matriz_id' => $m['id'], 'nome' => 'Clínica Vida Plena Ponta Verde', 'razao_social' => $m['razao_social'], 'cnpj' => '11.222.333/0002-62', 'slug' => 'clinica-vida-plena-ponta-verde',
+            'descricao' => 'Unidade de odontologia, fisioterapia e estética em Maceió.', 'telefone' => '(82) 3333-1006', 'whatsapp' => '(82) 3333-1006', 'cep' => '57035-000', 'endereco' => 'Av. Sandoval Arroxelas', 'numero' => '400', 'bairro' => 'Ponta Verde', 'cidade' => 'Maceió', 'uf' => 'AL',
+            'horario' => $m['horario'], 'horarios' => json_encode($sem), 'responsavel_tecnico' => 'Dr. Davi Moura', 'registro_conselho' => 'CRO-AL 1234', 'lat' => -9.6620, 'lng' => -35.7060, 'status' => 'ativa', 'gateway' => 'demo', 'aprovada_em' => now(), 'created_at' => now()]);
+        DB::insert('clinic_users', ['clinic_id' => $filial, 'user_id' => $m['user_id'], 'papel' => 'responsavel', 'ativo' => 1, 'created_at' => now()]);
+        foreach ([['Avaliação Odontológica', 120, 60, 1], ['Limpeza Dental (Profilaxia)', 200, 110, 1], ['Tratamento de Canal', 900, 590, 1], ['Avaliação Fisioterapêutica', 150, 80, 1], ['Pacote de Sessões de Fisioterapia', 900, 550, 10], ['Limpeza de Pele', 180, 99, 1]] as [$n, $cheio, $p, $ses]) {
+            $pr = Procedimentos::achar($n);
+            DB::insert('offers', ['clinic_id' => $filial, 'category_id' => $pr['category_id'], 'procedure_id' => $pr['id'], 'tipo' => $ses > 1 ? 'sessoes' : 'procedimento', 'titulo' => $pr['nome'], 'slug' => slugify($pr['nome']), 'descricao' => 'Atendimento com hora marcada.', 'requer_agendamento' => 1,
+                'preco_cheio' => $cheio, 'preco' => $p, 'vendidos' => 0, 'validade_dias' => 90, 'sessoes' => $ses, 'ativo' => 1, 'created_at' => now()]);
+        }
     }
 
     /** Uma campanha no ar por clínica, para o carrossel de demonstração. */

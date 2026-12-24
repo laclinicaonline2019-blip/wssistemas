@@ -1,0 +1,3 @@
+<?php /** @var string|null $json */ $h = is_array($hh = old('h')) ? $hh : (json_decode((string)$json, true) ?: []); ?>
+<fieldset class="horas-ed"><legend>Dias e horários de atendimento</legend><p class="ajuda" style="margin-top:0">Deixe vazio nos dias em que não abre. É o que aparece na página e nos filtros "Aberta agora" e "Atende sábado".</p>
+<?php foreach (Geo::DIAS as $d => $n): ?><div class="hora-l"><span><?= $n ?></span><input type="time" name="h[<?= $d ?>][0]" value="<?= e((string)($h[$d][0] ?? '')) ?>" aria-label="<?= $n ?>, abre às"><span>às</span><input type="time" name="h[<?= $d ?>][1]" value="<?= e((string)($h[$d][1] ?? '')) ?>" aria-label="<?= $n ?>, fecha às"></div><?php endforeach; ?></fieldset>

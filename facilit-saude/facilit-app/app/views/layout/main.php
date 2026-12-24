@@ -8,7 +8,7 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title><?= e(($title ?? '') ? $title . ' | Facilit Saúde' : 'Facilit Saúde — consultas e exames com desconto perto de você') ?></title>
-<meta name="description" content="<?= e($metaDesc ?? 'Compare preços de consultas, exames laboratoriais, raio-X, ultrassom, tomografia e check-ups em clínicas do seu bairro. Pague online e receba o voucher na hora.') ?>">
+<meta name="description" content="<?= e($metaDesc ?? 'Consultas, exames, fisioterapia, odontologia e estética em clínicas parceiras perto de você. Pague online e receba o voucher.') ?>">
 <meta name="theme-color" content="#0B5CAB">
 <link rel="icon" href="<?= asset('img/favicon.png') ?>">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -28,10 +28,11 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
     </form>
     <?php endif; ?>
     <nav class="topo-acoes">
+      <a class="topo-link topo-parc" href="<?= url('clinicas') ?>"><?= icon('building') ?><span class="rot">Clínicas Parceiras</span></a>
       <?php if (!$u): ?>
-        <a class="topo-link" href="<?= url('para-clinicas') ?>"><?= icon('building') ?><span class="rot">Sou clínica</span></a>
-        <a class="topo-link" href="<?= url('entrar') ?>"><?= icon('user') ?><span class="rot">Entrar</span></a>
-        <a class="btn btn-verde btn-sm" href="<?= url('cadastro') ?>">Criar conta</a>
+        <?php $aqui = in_array(basename((string)parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH)), ['entrar', 'cadastro', 'esqueci-senha', 'associar-clinica'], true) || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET' ? [] : ['volta' => (string)($_SERVER['REQUEST_URI'] ?? '/')]; ?>
+        <a class="topo-link" href="<?= url('entrar', $aqui) ?>"><?= icon('user') ?><span class="rot">Entrar</span></a>
+        <a class="btn btn-verde btn-sm" href="<?= url('cadastro', $aqui) ?>">Criar conta</a>
       <?php elseif ($u['role'] === 'clinica'): ?>
         <a class="btn btn-sm" href="<?= url('painel') ?>">Painel da clínica</a>
       <?php elseif ($u['role'] === 'admin'): ?>
@@ -60,18 +61,20 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
     <div class="rodape-grid">
       <div>
         <a class="marca" href="<?= url('/') ?>"><img src="<?= asset('img/symbol.png') ?>" alt="" style="background:#fff;border-radius:12px;padding:3px"><span style="color:#fff">Facilit <b style="color:#5DD39A">Saúde</b></span></a>
-        <p style="margin-top:12px;max-width:38ch">Consultas e exames com preço justo nas clínicas do seu bairro. Você paga online e a clínica confirma o seu atendimento.</p>
+        <p style="margin-top:12px;max-width:38ch">Consultas, exames e tratamentos nas clínicas parceiras perto de você. Você paga online e a clínica confirma o seu atendimento.</p>
       </div>
       <div><h4>Pacientes</h4><ul>
         <li><a href="<?= url('como-funciona') ?>">Como funciona</a></li>
         <li><a href="<?= url('buscar') ?>">Ver todas as ofertas</a></li>
+        <li><a href="<?= url('clinicas') ?>">Clínicas Parceiras</a></li>
         <li><a href="<?= url('campanhas') ?>">Campanhas</a></li>
         <li><a href="<?= url('clube') ?>">Clube de Benefícios</a></li>
         <li><a href="<?= url('pedir-orcamento') ?>">Pedir orçamento</a></li>
+        <li><a href="<?= url('meus-orcamentos') ?>">Meus orçamentos</a></li>
         <li><a href="<?= url('meus-pedidos') ?>">Meus pedidos</a></li>
         <li><a href="<?= url('meus-vouchers') ?>">Meus vouchers</a></li></ul></div>
       <div><h4>Clínicas</h4><ul>
-        <li><a href="<?= url('para-clinicas') ?>">Vender na Facilit</a></li>
+        <li><a href="<?= url('para-clinicas') ?>">Seja um parceiro</a></li>
         <li><a href="<?= url('associar-clinica') ?>">Associar minha clínica</a></li>
         <li><a href="<?= url('painel') ?>">Painel da clínica</a></li></ul></div>
       <div><h4>Ajuda</h4><ul>
@@ -79,7 +82,8 @@ $notifs = $u ? (int)DB::value('SELECT COUNT(*) FROM notifications WHERE user_id 
         <li><a href="<?= url('ajuda', ['tipo' => 'reclamacao']) ?>">Reclamações</a></li>
         <?php if (setting('contato_whatsapp')): ?><li><a href="<?= e(wa_link(setting('contato_whatsapp'))) ?>" target="_blank" rel="noopener">WhatsApp</a></li><?php endif; ?>
         <?php if (setting('contato_email')): ?><li><a href="mailto:<?= e(setting('contato_email')) ?>"><?= e(setting('contato_email')) ?></a></li><?php endif; ?>
-        <li><a href="<?= url('termos') ?>">Termos e privacidade</a></li></ul></div>
+        <li><a href="<?= url('termos') ?>">Termos de uso</a></li>
+        <li><a href="<?= url('privacidade') ?>">Privacidade</a></li></ul></div>
     </div>
     <div class="fim">© <?= date('Y') ?> Facilit Saúde. A Facilit Saúde intermedeia a contratação; o atendimento é prestado pelas clínicas associadas, responsáveis técnicas pelos serviços. Em caso de emergência, ligue 192.</div>
   </div>

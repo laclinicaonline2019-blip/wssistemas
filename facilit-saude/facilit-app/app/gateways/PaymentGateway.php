@@ -57,9 +57,9 @@ abstract class PaymentGateway
         return null;
     }
 
-    protected static function logEvent(string $gw, ?string $evento, ?string $ref, ?int $orderId, $payload, string $resultado): void
+    protected static function logEvent(string $gw, ?string $evento, ?string $ref, ?int $orderId, $payload, string $resultado, ?string $eventoId = null, int $processado = 1): int
     {
-        DB::insert('payment_events', [
+        return DB::insert('payment_events', ['evento_id' => $eventoId, 'processado' => $processado, 'ambiente' => self::sandbox() ? 'sandbox' : 'producao',
             'gateway' => $gw, 'evento' => $evento, 'referencia' => $ref, 'order_id' => $orderId,
             'payload' => is_string($payload) ? mb_substr($payload, 0, 60000) : json_encode($payload, JSON_UNESCAPED_UNICODE),
             'resultado' => mb_substr($resultado, 0, 255), 'created_at' => now(),

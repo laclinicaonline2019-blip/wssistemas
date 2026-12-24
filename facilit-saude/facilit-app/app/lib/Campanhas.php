@@ -17,6 +17,12 @@ final class Campanhas
         return $clinic['campanha_limite'] !== null ? (int)$clinic['campanha_limite'] : (int)setting('campanha_limite_dia', 1);
     }
 
+    /** O administrador diz, por categoria e por procedimento, o que pode entrar em campanha. */
+    public static function permitida(array $oferta): bool
+    {
+        return (bool)DB::value('SELECT c.permite_campanha * COALESCE((SELECT p.permite_campanha FROM procedures p WHERE p.id = ?), 1) FROM categories c WHERE c.id = ?', [(int)$oferta['procedure_id'], (int)$oferta['category_id']]);
+    }
+
     public static function hoje(int $clinicId): int
     {
         return (int)DB::value('SELECT COUNT(*) FROM campaigns WHERE clinic_id = ? AND dia = ?', [$clinicId, date('Y-m-d')]);
@@ -35,9 +41,9 @@ final class Campanhas
 
     public static function itens(int $id, bool $soAtivos = false): array
     {
-        return DB::all('SELECT i.*, o.titulo, o.slug, o.sessoes, o.validade_dias, o.preparo, o.itens_pacote, o.estoque, o.ativo AS oferta_ativa, o.preco AS preco_site, c.nome AS categoria, c.icone AS categoria_icone
+        return DB::all('SELECT i.*, o.titulo, o.slug, o.sessoes, o.validade_dias, o.preparo, o.itens_pacote, o.estoque, o.ativo AS oferta_ativa, o.preco AS preco_site, c.nome AS categoria, c.icone AS categoria_icone, c.slug AS categoria_slug, c.imagem AS categoria_imagem
             FROM campaign_items i JOIN offers o ON o.id = i.offer_id JOIN categories c ON c.id = o.category_id
-            WHERE i.campaign_id = ?' . ($soAtivos ? ' AND i.ativo = 1 AND o.ativo = 1' : '') . ' ORDER BY (i.preco_regular - i.preco_promo) / i.preco_regular DESC, i.id', [$id]);
+            WHERE i.campaign_id = ?' . ($soAtivos ? ' AND i.ativo = 1 AND ' . Catalog::visivelSql() : '') . ' ORDER BY (i.preco_regular - i.preco_promo) / i.preco_regular DESC, i.id', [$id]);
     }
 
     public static function restam(array $i): ?int
@@ -63,7 +69,7 @@ final class Campanhas
     private static function noAr(): string
     {
         return "k.status = 'aprovada' AND k.inicio <= :a1 AND k.fim >= :a2 AND " . Catalog::sellableClinicSql() . "
-            AND EXISTS (SELECT 1 FROM campaign_items i JOIN offers o ON o.id = i.offer_id WHERE i.campaign_id = k.id AND i.ativo = 1 AND o.ativo = 1
+            AND EXISTS (SELECT 1 FROM campaign_items i JOIN offers o ON o.id = i.offer_id WHERE i.campaign_id = k.id AND i.ativo = 1 AND " . Catalog::visivelSql() . "
                 AND (i.quantidade IS NULL OR i.reservados < i.quantidade) AND (o.estoque IS NULL OR o.estoque > 0))";
     }
 
@@ -73,6 +79,8 @@ final class Campanhas
         $p = ['a1' => now(), 'a2' => now()];
         $w = self::noAr();
         foreach (['cidade', 'bairro'] as $k) if (!empty($f[$k])) { $w .= " AND cl.$k = :f$k"; $p["f$k"] = $f[$k]; }
+        if (!empty($f['clinica'])) { $w .= ' AND k.clinic_id = :fclin'; $p['fclin'] = (int)$f['clinica']; }
+        if (!empty($f['procedimento'])) { $w .= ' AND EXISTS (SELECT 1 FROM campaign_items i3 JOIN offers o3 ON o3.id = i3.offer_id JOIN procedures p3 ON p3.id = o3.procedure_id WHERE i3.campaign_id = k.id AND i3.ativo = 1 AND p3.slug = :proc)'; $p['proc'] = $f['procedimento']; }
         if (!empty($f['categoria'])) { $w .= ' AND EXISTS (SELECT 1 FROM campaign_items i2 JOIN offers o2 ON o2.id = i2.offer_id JOIN categories c2 ON c2.id = o2.category_id WHERE i2.campaign_id = k.id AND i2.ativo = 1 AND c2.slug = :cat)'; $p['cat'] = $f['categoria']; }
         $total = (int)DB::value("SELECT COUNT(*) FROM campaigns k JOIN clinics cl ON cl.id = k.clinic_id WHERE $w", $p);
         $max = (int)setting('carrossel_max', 0);
@@ -145,12 +153,16 @@ final class Campanhas
             if (empty($x['usar'])) continue;
             $o = DB::one('SELECT * FROM offers WHERE id = ? AND clinic_id = ?', [(int)$id, $clinic['id']]);
             if (!$o || !$o['ativo']) throw new RuntimeException('Escolha só procedimentos à venda desta clínica.');
+            if (!self::permitida($o)) throw new RuntimeException('"' . $o['titulo'] . '" não pode entrar em campanha: as normas da profissão limitam a divulgação de preço ou desconto deste serviço.');
+            $o['preco'] = $o['preco_normal'] ?? $o['preco']; // com promoção no ar, compara com o preço de sempre
             $reg = parse_money($x['regular'] ?? '') ?: (float)$o['preco_cheio'];
             $promo = parse_money($x['promo'] ?? '');
             $q = trim((string)($x['quantidade'] ?? ''));
             if ($promo < 1) throw new RuntimeException('Informe o preço promocional de "' . $o['titulo'] . '".');
             if ($reg > (float)$o['preco_cheio'] || $reg < (float)$o['preco']) throw new RuntimeException('O preço regular de "' . $o['titulo'] . '" precisa ficar entre o preço Facilit (' . money($o['preco']) . ') e o de balcão (' . money($o['preco_cheio']) . ').');
             if ($promo >= (float)$o['preco']) throw new RuntimeException('O preço promocional de "' . $o['titulo'] . '" precisa ser menor que o preço normal no site (' . money($o['preco']) . ').');
+            $ref = Promos::referencia((int)$o['id'], (float)$o['preco']);
+            if ($promo >= $ref) throw new RuntimeException('O preço promocional de "' . $o['titulo'] . '" precisa ser menor que ' . money($ref) . ', o menor preço dos últimos 30 dias.');
             if ($q !== '' && (!ctype_digit($q) || (int)$q < 1)) throw new RuntimeException('Quantidade inválida em "' . $o['titulo'] . '".');
             $itens[(int)$id] = ['preco_regular' => $reg, 'preco_promo' => $promo, 'quantidade' => $q === '' ? null : (int)$q];
         }

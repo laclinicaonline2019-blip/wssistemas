@@ -21,12 +21,10 @@ final class CustomerController
     {
         $u = Auth::user();
         if ($u && $u['role'] !== 'cliente') abort(403, 'A sacola é só para contas de paciente.');
-        $cart = Cart::get();
-        $lines = Cart::lines();
-        $clinic = $cart['clinic_id'] ? DB::one('SELECT * FROM clinics WHERE id = ?', [$cart['clinic_id']]) : null;
-        $q = ($clinic && $lines && $u) ? Orders::quote($clinic, $lines, $cart['cupom'], (int)$u['id']) : null;
-        if ($q && $q['coupon_error']) { flash('warn', $q['coupon_error']); Cart::setCoupon(null); }
-        view('customer/cart', ['lines' => $lines, 'clinic' => $clinic ? Contatos::publica($clinic) : null, 'q' => $q, 'cart' => $cart, 'title' => 'Sacola']);
+        $g = Cart::grupos($u ? (int)$u['id'] : 0);
+        if ($g['erro_cupom']) { flash('warn', $g['erro_cupom']); Cart::setCoupon(null); }
+        foreach ($g['grupos'] as &$x) $x['clinic'] = Contatos::publica($x['clinic']);
+        view('customer/cart', $g + ['u' => $u, 'cupom' => $g['erro_cupom'] ? null : Cart::get()['cupom'], 'title' => 'Sacola']);
     }
 
     public function cartAdd(): void
@@ -37,13 +35,7 @@ final class CustomerController
         if ($o['estoque'] !== null && (int)$o['estoque'] < 1) { flash('erro', 'Acabaram as vagas desta oferta.'); back(); }
         $camp = (int)input('campanha') ?: null;
         if ($camp && !Campanhas::condicao($camp, (int)$o['id'])) { flash('erro', 'Esta condição da campanha acabou. Veja o preço normal do procedimento.'); redirect('oferta/' . $o['id'] . '-' . $o['slug']); }
-        if (!Cart::add($o, 1, (bool)input('substituir'), $camp)) {
-            $_SESSION['pendente_sacola'] = (int)$o['id'];
-            $_SESSION['pendente_campanha'] = $camp;
-            flash('warn', 'Sua sacola tem procedimentos de outra clínica. Cada pedido é de uma clínica só: finalize o pedido atual ou esvazie a sacola para adicionar este.');
-            redirect('sacola');
-        }
-        unset($_SESSION['pendente_sacola']);
+        Cart::add($o, 1, $camp);
         if (input('comprar')) redirect('finalizar');
         flash('ok', '"' . $o['titulo'] . '" foi para a sacola.');
         back();
@@ -52,14 +44,7 @@ final class CustomerController
     public function cartUpdate(): void
     {
         $this->customer();
-        if (input('esvaziar')) {
-            Cart::clear();
-            if ($id = ($_SESSION['pendente_sacola'] ?? null)) {
-                unset($_SESSION['pendente_sacola']);
-                if ($o = Catalog::offer((int)$id)) { Cart::add($o, 1, false, $_SESSION['pendente_campanha'] ?? null); flash('ok', 'Sacola atualizada com "' . $o['titulo'] . '".'); }
-            }
-            redirect('sacola');
-        }
+        if (input('esvaziar')) { Cart::clear(); redirect('sacola'); }
         Cart::setQty((int)input('offer_id'), (int)input('quantidade'));
         redirect('sacola');
     }
@@ -70,13 +55,10 @@ final class CustomerController
         Security::throttle('cupom', 15, 600, 900);
         $code = trim((string)input('cupom'));
         if ($code === '') { Cart::setCoupon(null); redirect('sacola'); }
-        $cart = Cart::get();
-        $lines = Cart::lines();
-        $clinic = DB::one('SELECT * FROM clinics WHERE id = ?', [(int)$cart['clinic_id']]);
-        if (!$clinic || !$lines) redirect('sacola');
-        $q = Orders::quote($clinic, $lines, $code, (int)$u['id']);
-        if ($q['coupon_error']) flash('erro', $q['coupon_error']);
-        else { Cart::setCoupon($code); flash('ok', 'Cupom aplicado: ' . money($q['desconto']) . ' de desconto.'); }
+        Cart::setCoupon($code);
+        $g = Cart::grupos((int)$u['id']);
+        if (!$g['grupos'] || $g['erro_cupom']) { Cart::setCoupon(null); flash('erro', $g['erro_cupom'] ?: 'Sua sacola está vazia.'); }
+        else flash('ok', 'Cupom aplicado: ' . money($g['desconto']) . ' de desconto.');
         redirect(input('voltar') === 'finalizar' ? 'finalizar' : 'sacola');
     }
 
@@ -84,65 +66,64 @@ final class CustomerController
 
     private function checkoutData(array $u): array
     {
-        $cart = Cart::get();
-        $lines = Cart::lines();
-        if (!$lines) { flash('info', 'Sua sacola está vazia.'); redirect('sacola'); }
-        $clinic = DB::one('SELECT * FROM clinics WHERE id = ?', [(int)$cart['clinic_id']]);
-        $gateway = $clinic ? PaymentGateway::resolveForClinic($clinic) : null;
-        if (!$clinic || $clinic['status'] !== 'ativa' || !$gateway) {
-            flash('erro', 'Esta clínica não está recebendo pedidos no momento.');
-            redirect('sacola');
-        }
-        foreach ($lines as $l) {
-            if ($l['estoque'] !== null && (int)$l['estoque'] < (int)$l['quantidade']) {
+        $g = Cart::grupos((int)$u['id']);
+        if (!$g['grupos']) { flash('info', 'Sua sacola está vazia.'); redirect('sacola'); }
+        foreach ($g['grupos'] as $x) {
+            if (!$x['gateway']) { flash('erro', 'A clínica ' . $x['clinic']['nome'] . ' não está recebendo pedidos no momento. Retire os itens dela para continuar.'); redirect('sacola'); }
+            foreach ($x['lines'] as $l) if ($l['estoque'] !== null && (int)$l['estoque'] < (int)$l['quantidade']) {
                 flash('erro', 'Restam só ' . (int)$l['estoque'] . ' vagas de "' . $l['titulo'] . '". Ajuste a quantidade.');
                 redirect('sacola');
             }
         }
-        $q = Orders::quote($clinic, $lines, $cart['cupom'], (int)$u['id']);
-        return [$cart, $lines, $clinic, $gateway, $q];
+        return $g;
     }
 
     public function checkout(): void
     {
         $u = $this->customer();
-        [$cart, $lines, $clinic, $gateway, $q] = $this->checkoutData($u);
-        $clinic = Contatos::publica($clinic);
-        view('customer/checkout', compact('lines', 'clinic', 'gateway', 'q', 'u') + ['title' => 'Finalizar pedido']);
+        AuthController::exigirContato($u, 'finalizar');
+        $g = $this->checkoutData($u);
+        foreach ($g['grupos'] as &$x) $x['clinic'] = Contatos::publica($x['clinic']);
+        view('customer/checkout', $g + ['u' => $u, 'cupom' => Cart::get()['cupom'], 'title' => 'Finalizar pedido']);
     }
 
+    /** Um pedido por clínica, todos na mesma compra: cada um com a própria cobrança, comissão, repasse e voucher. */
     public function placeOrder(): void
     {
         $u = $this->customer();
         // Evita robôs reservando todas as vagas com pedidos que nunca serão pagos
         Security::throttle('pedido', 10, 3600, 3600);
-        $abertos = (int)DB::value("SELECT COUNT(*) FROM orders WHERE user_id = ? AND status = 'aguardando_pagamento'", [$u['id']]);
-        if ($abertos >= 3) { flash('erro', 'Você já tem 3 pedidos aguardando pagamento. Pague ou cancele algum antes de fazer outro.'); redirect('meus-pedidos'); }
-        // CPF é obrigatório para emitir a cobrança
+        AuthController::exigirContato($u, 'finalizar');
+        $abertos = (int)DB::value("SELECT COUNT(DISTINCT COALESCE(compra, codigo)) FROM orders WHERE user_id = ? AND status = 'aguardando_pagamento'", [$u['id']]);
+        if ($abertos >= 3) { flash('erro', 'Você já tem 3 compras aguardando pagamento. Pague ou cancele alguma antes de fazer outra.'); redirect('meus-pedidos'); }
         if (!valid_cpf((string)$u['cpf'])) {
-            $cpf = only_digits((string)input('cpf'));
-            if (!valid_cpf($cpf)) { flash('erro', 'Informe um CPF válido para emitir a cobrança.'); redirect('finalizar'); }
-            DB::update('users', ['cpf' => AuthController::fmtCpf($cpf)], 'id = :id', ['id' => $u['id']]);
-            $u = DB::one('SELECT * FROM users WHERE id = ?', [$u['id']]);
+            try { $u = AuthController::gravarCpf($u, (string)input('cpf')); } catch (RuntimeException $e) { flash('erro', $e->getMessage()); redirect('finalizar'); }
         }
-        [$cart, $lines, $clinic, $gateway, $q] = $this->checkoutData($u);
+        $g = $this->checkoutData($u);
         // A campanha pode ter terminado entre abrir a tela e clicar em pagar: ninguém paga um valor que não viu
-        if (input('total_visto') !== null && abs((float)input('total_visto') - $q['total']) > 0.004) { flash('warn', 'O preço mudou enquanto você finalizava (a campanha pode ter terminado). Confira o novo total.'); redirect('finalizar'); }
-        if ($q['total'] <= 0) { flash('erro', 'Valor do pedido inválido.'); redirect('sacola'); }
-
+        if (input('total_visto') !== null && abs((float)input('total_visto') - $g['total']) > 0.004) { flash('warn', 'O preço mudou enquanto você finalizava (a campanha pode ter terminado). Confira o novo total.'); redirect('finalizar'); }
+        foreach ($g['grupos'] as $x) {
+            if ($x['q']['total'] <= 0) { flash('erro', 'Valor do pedido inválido.'); redirect('sacola'); }
+            foreach ($x['lines'] as $l) if ((int)($l['requer_avaliacao'] ?? 0) && !input('ciente')) { flash('erro', 'Confirme que entendeu que este procedimento depende de avaliação profissional.'); redirect('finalizar'); }
+        }
+        $compra = bin2hex(random_bytes(12));
         try {
-            $order = Orders::create($u, $clinic, $lines, $q, $gateway, (string)input('observacao'));
+            $peds = DB::tx(function () use ($g, $u, $compra) {
+                $r = [];
+                foreach ($g['grupos'] as $x) $r[] = Orders::create($u, $x['clinic'], $x['lines'], $x['q'], $x['gateway'], (string)input('observacao'), ['compra' => $compra]);
+                return $r;
+            });
         } catch (RuntimeException $e) {
             flash('erro', $e->getMessage());
             redirect('sacola');
         }
         Cart::clear();
-
+        if (count($peds) > 1) redirect('compra/' . $compra); // cada pagamento é aberto de lá
+        $order = $peds[0];
         // Cielo: o cartão é digitado na nossa página de pagamento
-        if ($gateway === 'cielo') redirect('pagamento/' . $order['codigo']);
-
+        if ($order['gateway'] === 'cielo') redirect('pagamento/' . $order['codigo']);
         try {
-            $r = PaymentGateway::for($gateway)->createCharge($order, $clinic, $u, Orders::items((int)$order['id']));
+            $r = PaymentGateway::for($order['gateway'])->createCharge($order, reset($g['grupos'])['clinic'], $u, Orders::items((int)$order['id']));
         } catch (Throwable $e) {
             log_app('Falha ao criar cobrança', ['pedido' => $order['codigo'], 'erro' => $e->getMessage()]);
             flash('erro', 'Não conseguimos gerar a cobrança agora. Tente de novo em instantes pela página do pedido.');
@@ -151,6 +132,17 @@ final class CustomerController
         $this->saveCharge($order, $r);
         if (!empty($r['redirect'])) redirect($r['redirect']);
         redirect('pagamento/' . $order['codigo']);
+    }
+
+    /** Compra com mais de uma clínica: um pagamento para cada uma. */
+    public function purchase(string $compra): void
+    {
+        $u = $this->customer();
+        $l = preg_match('/^[a-f0-9]{24}$/', $compra) ? DB::all('SELECT o.*, c.nome AS clinica FROM orders o JOIN clinics c ON c.id = o.clinic_id WHERE o.compra = ? AND o.user_id = ? ORDER BY o.id', [$compra, $u['id']]) : [];
+        if (!$l) abort(404, 'Compra não encontrada.');
+        if (count($l) === 1) redirect(($l[0]['status'] === 'aguardando_pagamento' ? 'pagamento/' : 'pedido/') . $l[0]['codigo']);
+        foreach ($l as &$o) $o['itens'] = Orders::items((int)$o['id']);
+        view('customer/purchase', ['l' => $l, 'title' => 'Sua compra']);
     }
 
     private function saveCharge(array $order, array $r): void
@@ -322,7 +314,7 @@ final class CustomerController
         $u = $this->customer();
         $favs = array_map([Contatos::class, 'publica'], DB::all('SELECT cl.*, (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = cl.id AND o.ativo = 1) AS ofertas
                          FROM favorites f JOIN clinics cl ON cl.id = f.clinic_id WHERE f.user_id = ?', [$u['id']]));
-        view('customer/account', ['u' => $u, 'favs' => $favs, 'title' => 'Minha conta']);
+        view('customer/account', ['orcamentos' => (int)DB::value('SELECT COUNT(*) FROM quotes WHERE user_id = ?', [$u['id']]), 'u' => $u, 'favs' => $favs, 'title' => 'Minha conta']);
     }
 
     public function accountSave(): void
@@ -333,12 +325,68 @@ final class CustomerController
             'telefone' => trim((string)input('telefone')),
             'bairro' => trim((string)input('bairro')),
             'cidade' => trim((string)input('cidade')),
+            'uf' => in_array(mb_strtoupper((string)input('uf')), Geo::UFS, true) ? mb_strtoupper((string)input('uf')) : $u['uf'],
             'aceita_whatsapp_em' => input('aceita_whatsapp') ? ($u['aceita_whatsapp_em'] ?: now()) : null,
         ];
         unset($_SESSION['local']);
         DB::update('users', $data, 'id = :id', ['id' => $u['id']]);
         flash('ok', 'Dados atualizados.');
         redirect('minha-conta');
+    }
+
+    /* ---------------- LGPD ---------------- */
+
+    /** Cópia de tudo o que guardamos sobre a pessoa. */
+    public function myData(): void
+    {
+        $u = $this->customer();
+        Security::throttle('meus-dados', 5, 3600);
+        if (!password_verify((string)($_POST['senha'] ?? ''), $u['password_hash'])) { flash('erro', 'Senha incorreta.'); redirect('minha-conta#dados'); }
+        $id = (int)$u['id'];
+        $r = ['gerado_em' => now(), 'conta' => array_intersect_key($u, array_flip(['nome', 'email', 'cpf', 'telefone', 'nascimento', 'bairro', 'cidade', 'uf', 'aceite_termos_em', 'aceita_whatsapp_em', 'email_verificado_em', 'created_at', 'last_login_at'])),
+            'pedidos' => DB::all('SELECT o.codigo, o.status, o.total, o.forma_pagamento, o.paid_at, o.created_at, c.nome AS clinica, (SELECT ' . DB::groupConcat('titulo') . ' FROM order_items WHERE order_id = o.id) AS itens FROM orders o JOIN clinics c ON c.id = o.clinic_id WHERE o.user_id = ?', [$id]),
+            'avaliacoes' => DB::all('SELECT nota, comentario, created_at FROM reviews WHERE user_id = ?', [$id]),
+            'orcamentos' => DB::all('SELECT codigo, status, pedido, cidade, bairro, created_at FROM quotes WHERE user_id = ?', [$id]),
+            'documentos' => DB::all('SELECT f.nome, f.mime, f.created_at, f.apagar_em, f.apagado_em FROM quote_files f JOIN quotes q ON q.id = f.quote_id WHERE q.user_id = ?', [$id]),
+            'mensagens' => DB::all('SELECT m.autor, m.texto, m.created_at FROM messages m JOIN orders o ON o.id = m.order_id WHERE o.user_id = ?', [$id]),
+            'clinicas_favoritas' => array_column(DB::all('SELECT c.nome FROM favorites f JOIN clinics c ON c.id = f.clinic_id WHERE f.user_id = ?', [$id]), 'nome'),
+            'acessos' => DB::all("SELECT acao, ip, created_at FROM audit_log WHERE user_id = ? ORDER BY id DESC LIMIT 200", [$id])];
+        Security::audit('lgpd.copia', 'user', $id);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="meus-dados-facilit.json"');
+        header('Cache-Control: private, no-store');
+        echo json_encode($r, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+    }
+
+    /** Encerra a conta. Pedidos pagos ficam (obrigação fiscal), sem o contato da pessoa; o resto é apagado. */
+    public function deleteAccount(): void
+    {
+        $u = $this->customer();
+        Security::throttle('excluir-conta', 5, 3600);
+        if (!password_verify((string)($_POST['senha'] ?? ''), $u['password_hash'])) { flash('erro', 'Senha incorreta.'); redirect('minha-conta#dados'); }
+        $id = (int)$u['id'];
+        if ((int)DB::value("SELECT COUNT(*) FROM orders WHERE user_id = ? AND (status IN ('pago','confirmado','agendado') OR (status = 'cancelado' AND paid_at IS NOT NULL))", [$id])) { flash('erro', 'Você tem pedido pago em andamento ou devolução pendente. Use, cancele ou espere concluir antes de encerrar a conta.'); redirect('minha-conta#dados'); }
+        foreach (DB::all("SELECT * FROM orders WHERE user_id = ? AND status = 'aguardando_pagamento'", [$id]) as $o) Orders::cancel($o, 'Conta encerrada', 'paciente');
+        foreach (DB::all('SELECT f.* FROM quote_files f JOIN quotes q ON q.id = f.quote_id WHERE q.user_id = ? AND f.apagado_em IS NULL', [$id]) as $f) Documentos::apagar($f);
+        DB::tx(function () use ($id) {
+            DB::run("UPDATE quotes SET pedido = NULL, nota_interna = NULL, mensagem = NULL, status = CASE WHEN status = 'pago' THEN 'pago' ELSE 'cancelado' END WHERE user_id = ?", [$id]);
+            foreach (DB::all('SELECT id FROM contacts WHERE user_id = ?', [$id]) as $c) {
+                DB::run("UPDATE contacts SET nome = 'Conta encerrada', telefone = '', telefone_chave = ?, bairro = NULL, cidade = NULL, observacao = NULL, user_id = NULL WHERE id = ?", ['x' . $c['id'], $c['id']]);
+                DB::run("UPDATE wa_messages SET texto = '[apagada a pedido do cliente]' WHERE contact_id = ?", [$c['id']]);
+            }
+            DB::run('DELETE FROM favorites WHERE user_id = ?', [$id]);
+            DB::run('DELETE FROM notifications WHERE user_id = ?', [$id]);
+            DB::run('UPDATE reviews SET comentario = NULL WHERE user_id = ?', [$id]);
+            DB::run("UPDATE messages m JOIN orders o ON o.id = m.order_id SET m.texto = '[apagada a pedido do cliente]' WHERE o.user_id = ? AND m.autor = 'paciente'", [$id]);
+            $comprou = DB::value('SELECT COUNT(*) FROM orders WHERE user_id = ? AND paid_at IS NOT NULL', [$id]);
+            DB::update('users', ['nome' => $comprou ? DB::value('SELECT nome FROM users WHERE id = ?', [$id]) : 'Conta encerrada', 'email' => 'encerrada' . $id . '@invalid', 'telefone' => null, 'nascimento' => null, 'bairro' => null, 'password_hash' => password_hash(bin2hex(random_bytes(20)), PASSWORD_DEFAULT), 'totp_secret' => null, 'totp_reserva' => null, 'totp_ativo' => 0,
+                'aceita_whatsapp_em' => null, 'ativo' => 0, 'anonimizado_em' => now()] + ($comprou ? [] : ['cpf' => null]), 'id = :id', ['id' => $id]);
+        });
+        Security::audit('lgpd.conta_encerrada', 'user', $id);
+        Auth::logout();
+        flash('ok', 'Conta encerrada. Apagamos seus dados e documentos; notas de compras pagas ficam guardadas pelo prazo que a lei exige.');
+        redirect('/');
     }
 
     public function favorite(string $id): void

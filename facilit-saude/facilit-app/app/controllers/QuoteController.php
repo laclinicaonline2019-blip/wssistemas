@@ -10,37 +10,54 @@ final class QuoteController
         redirect($para);
     }
 
+    /** Orçamento pelo site é para quem tem conta. Sem conta, o caminho é o WhatsApp. */
     public function form(): void
     {
+        $u = Auth::requireRole('cliente');
         $slug = is_string($_GET['clinica'] ?? null) ? $_GET['clinica'] : '';
         view('public/quote_form', ['clinic' => $slug ? DB::one("SELECT id, nome, slug FROM clinics WHERE slug = ? AND status = 'ativa'", [$slug]) : null,
-            'cats' => DB::all('SELECT id, nome FROM categories WHERE ativo = 1 ORDER BY ordem, nome'), 'u' => Auth::user(), 'title' => 'Pedir orçamento']);
+            'servico' => is_string($_GET['servico'] ?? null) ? mb_substr($_GET['servico'], 0, 150) : '', 'procs' => DB::all("SELECT nome FROM procedures WHERE status = 'aprovado' AND ativo = 1 ORDER BY nome"),
+            'cats' => Catalog::arvore(), 'u' => $u, 'title' => 'Pedir orçamento']);
     }
 
     public function submit(): void
     {
+        $u = Auth::requireRole('cliente');
         Security::throttle('orcamento', 6, 3600, 3600);
         keep_old();
         $slug = (string)input('clinica');
         $volta = 'pedir-orcamento' . ($slug !== '' ? '?clinica=' . rawurlencode($slug) : '');
         if (Security::isBot()) { flash('erro', 'Não foi possível enviar. Tente de novo.'); redirect($volta); }
         if (!input('aceite')) { flash('erro', 'Autorize o uso dos seus dados para receber o orçamento.'); redirect($volta); }
-        $nome = (string)input('nome');
-        if (mb_strlen($nome) < 3) { flash('erro', 'Informe seu nome.'); redirect($volta); }
-        if (trim((string)input('servico')) === '') { flash('erro', 'Informe a consulta ou o exame que você procura.'); redirect($volta); }
+        $itens = array_values(array_filter(array_map('trim', preg_split('/[\n;]+/', (string)input('servico')))));
+        $temArq = !empty(array_filter((array)($_FILES['arquivos']['name'] ?? [])));
+        if (!$itens && !($temArq && $slug === '')) { flash('erro', 'Informe a consulta ou o exame que você procura, ou anexe o pedido médico.'); redirect($volta); }
+        if (array_filter($itens, fn($i) => mb_strlen($i) > 190)) { flash('erro', 'Escreva um procedimento por linha.'); redirect($volta); }
         try {
-            $u = Auth::role() === 'cliente' ? Auth::user() : null;
-            $c = Contacts::upsert($nome, (string)input('telefone'), 'site', ['bairro' => mb_substr((string)input('bairro'), 0, 100), 'user_id' => $u['id'] ?? null,
+            $c = Contacts::upsert($u['nome'], (string)(input('telefone') ?: $u['telefone']), 'site', ['bairro' => mb_substr((string)(input('bairro') ?: $u['bairro']), 0, 100), 'cidade' => mb_substr((string)(input('cidade') ?: $u['cidade']), 0, 100), 'user_id' => $u['id'],
                 'indicacao' => (string)input('indicacao'), 'consentimento_em' => now()]);
-            $r = Referrals::create((int)$c['id'], (string)input('servico'), (int)input('category_id') ?: null, (string)input('detalhes'));
+            // Telefone de um contato que já é de outra conta: o pedido não pode cair na conta errada
+            if ($c['user_id'] && (int)$c['user_id'] !== (int)$u['id']) throw new RuntimeException('Este telefone está ligado a outra conta. Use o seu número ou entre com a outra conta.');
+            if ($slug !== '' && ($cid = (int)DB::value("SELECT id FROM clinics WHERE slug = ? AND status = 'ativa'", [$slug]))) {
+                $r = Referrals::create((int)$c['id'], implode(', ', $itens), (int)input('category_id') ?: null, (string)input('detalhes'));
+                Referrals::send($r, [$cid]); // se a clínica não puder receber, o pedido fica para a Facilit encaminhar
+                unset($_SESSION['_old']);
+                flash('ok', 'Pedido enviado! Guarde esta página: o orçamento aparece aqui.');
+                redirect('orcamento/' . $r['grupo']);
+            }
+            if ($temArq && !input('aceite_docs')) throw new RuntimeException('Autorize o uso do documento para fazermos o orçamento.');
+            $q = DB::tx(function () use ($c, $u, $itens) {
+                $q = Central::criar($c, 'site', ['pedido' => (string)input('detalhes'), 'uf' => input('uf') ?: $u['uf'], 'cidade' => input('cidade') ?: $u['cidade'], 'bairro' => input('bairro') ?: $u['bairro']], (int)$u['id']);
+                foreach (array_slice($itens, 0, 30) as $i) Central::addItem($q, $i, null, null);
+                Documentos::receber((int)$q['id'], 'arquivos');
+                return $q;
+            });
         } catch (RuntimeException $e) {
             $this->fail($e, $volta);
         }
-        $cid = $slug !== '' ? (int)DB::value('SELECT id FROM clinics WHERE slug = ?', [$slug]) : 0;
-        if ($cid) Referrals::send($r, [$cid]); // se a clínica não puder receber, o pedido fica para a Facilit encaminhar
         unset($_SESSION['_old']);
-        flash('ok', 'Pedido enviado! Guarde esta página: o orçamento aparece aqui.');
-        redirect('orcamento/' . $r['grupo']);
+        flash('ok', 'Pedido enviado! Nossa equipe pesquisa entre as clínicas e o orçamento aparece nesta página.');
+        redirect('proposta/' . $q['token']);
     }
 
     /* ---------- Cliente ---------- */
@@ -52,9 +69,24 @@ final class QuoteController
         return $l;
     }
 
+    /** O primeiro cliente que entra pelo link fica como dono do contato; outra conta não vê os valores. */
+    private function dono(array $r, array $u): void
+    {
+        $de = DB::value('SELECT user_id FROM contacts WHERE id = ?', [$r['contact_id']]);
+        if ($de === null) DB::run('UPDATE contacts SET user_id = ? WHERE id = ? AND user_id IS NULL', [$u['id'], $r['contact_id']]);
+        elseif ((int)$de !== (int)$u['id']) { Security::audit('orcamento.outra_conta', 'referral', (int)$r['id']); abort(403, 'Este orçamento está ligado a outra conta.'); }
+    }
+
     public function client(string $grupo): void
     {
+        header('Cache-Control: private, no-store');
+        header('X-Robots-Tag: noindex, nofollow');
         $l = $this->group($grupo);
+        if ($l[0]['quote_id'] && ($t = DB::value('SELECT token FROM quotes WHERE id = ?', [$l[0]['quote_id']]))) redirect('proposta/' . $t); // cotação interna da Central
+        if (Auth::role() === 'cliente') $this->dono($l[0], Auth::user());
+        // Sem login, o valor nem chega à página
+        else foreach ($l as &$x) { $x['tem_valor'] = $x['valor'] !== null; $x['valor'] = null; $x['resposta'] = Contatos::semPreco($x['resposta']); }
+        unset($x);
         $online = [];
         foreach ($l as $r) {
             if (!$r['clinic_id']) continue;
@@ -74,7 +106,12 @@ final class QuoteController
         Security::throttle('orcamento-aceite', 20, 3600, 900);
         $volta = 'orcamento/' . $grupo;
         $r = null;
-        foreach ($this->group($grupo) as $x) if ((int)$x['id'] === (int)input('id')) $r = $x;
+        $l = $this->group($grupo);
+        // Aceitar mostra e compromete valores: precisa da conta
+        if (!Auth::check()) { $_SESSION['intended'] = (string)parse_url(url($volta), PHP_URL_PATH); flash('info', 'Cadastre-se gratuitamente ou entre para aceitar o orçamento.'); redirect('entrar'); }
+        $u = Auth::requireRole('cliente');
+        $this->dono($l[0], $u);
+        foreach ($l as $x) if ((int)$x['id'] === (int)input('id')) $r = $x;
         if (!$r) abort(404);
         try {
             if (input('forma') !== 'site') {
@@ -82,17 +119,7 @@ final class QuoteController
                 flash('ok', 'Combinado! A equipe Facilit Saúde vai falar com você para marcar o horário na clínica.');
                 redirect($volta);
             }
-            if (!Auth::check()) {
-                $_SESSION['intended'] = (string)parse_url(url($volta), PHP_URL_PATH);
-                flash('info', 'Entre ou crie sua conta para pagar pelo site com segurança.');
-                redirect('entrar');
-            }
-            $u = Auth::requireRole('cliente');
-            if (!valid_cpf((string)$u['cpf'])) {
-                $cpf = only_digits((string)input('cpf'));
-                if (!valid_cpf($cpf)) throw new RuntimeException('Informe um CPF válido para emitir a cobrança.');
-                DB::update('users', ['cpf' => AuthController::fmtCpf($cpf)], 'id = :id', ['id' => $u['id']]);
-            }
+            if (!valid_cpf((string)$u['cpf'])) $u = AuthController::gravarCpf($u, (string)input('cpf'));
             if ((int)DB::value("SELECT COUNT(*) FROM orders WHERE user_id = ? AND status = 'aguardando_pagamento'", [$u['id']]) >= 3) {
                 throw new RuntimeException('Você já tem 3 pedidos aguardando pagamento. Pague ou cancele algum antes.');
             }

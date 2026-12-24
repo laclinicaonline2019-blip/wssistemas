@@ -34,6 +34,9 @@ final class Reviews
         $c = DB::one('SELECT c.telefone, c.whatsapp, c.email, u.telefone AS gt, u.email AS ge, u.cpf AS gcpf, u.id AS gid FROM clinics c JOIN users u ON u.id = c.user_id WHERE c.id = ?', [$clinicId]);
         $fim = fn($t) => substr(only_digits((string)$t), -8);
         $tel = $fim($user['telefone']);
+        foreach (DB::all('SELECT u.id, u.email, u.telefone, u.cpf FROM clinic_users v JOIN users u ON u.id = v.user_id WHERE v.clinic_id = ?', [$clinicId]) as $m) {
+            if ((int)$m['id'] === (int)$user['id'] || mb_strtolower($m['email']) === mb_strtolower($user['email']) || (strlen($tel) === 8 && $tel === $fim($m['telefone'])) || (only_digits((string)$user['cpf']) !== '' && only_digits((string)$user['cpf']) === only_digits((string)$m['cpf']))) return true;
+        }
         return (int)$c['gid'] === (int)$user['id'] || in_array(mb_strtolower($user['email']), array_map('mb_strtolower', array_filter([$c['email'], $c['ge']])), true)
             || (strlen($tel) === 8 && in_array($tel, array_map($fim, [$c['telefone'], $c['whatsapp'], $c['gt']]), true))
             || (only_digits((string)$user['cpf']) !== '' && only_digits((string)$user['cpf']) === only_digits((string)$c['gcpf']));

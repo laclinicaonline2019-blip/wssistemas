@@ -13,7 +13,7 @@
     </div>
     <div class="campo"><label>Gateways oferecidos às clínicas</label>
       <?php foreach (['asaas' => 'Asaas', 'mercadopago' => 'Mercado Pago', 'cielo' => 'Cielo'] as $k => $v): ?><label class="check" style="display:inline-flex;margin-right:18px"><input type="checkbox" name="gateways[]" value="<?= $k ?>" <?= in_array($k, $g, true) ? 'checked' : '' ?>> <?= $v ?></label><?php endforeach; ?></div>
-    <label class="check"><input type="checkbox" name="admin_2fa_obrigatorio" value="1" <?= setting('admin_2fa_obrigatorio', '0') === '1' ? 'checked' : '' ?> <?= (int)$admin['totp_ativo'] ? '' : 'disabled' ?>> <span>Exigir verificação em duas etapas de todos os administradores<?= (int)$admin['totp_ativo'] ? '' : ' (ative a sua primeiro em <a href="' . url('seguranca') . '">Segurança da conta</a>)' ?></span></label>
+    <p class="small muted" style="margin:0">A verificação em duas etapas é obrigatória para administradores, funcionários e clínicas. Clientes não precisam.</p>
   </div>
 
   <div class="caixa">
@@ -52,6 +52,11 @@
       <div class="campo"><label for="cc">Cidade padrão</label><input id="cc" name="cidade_padrao" value="<?= e(setting('cidade_padrao')) ?>"></div>
       <div class="campo"><label for="cu">UF padrão</label><input id="cu" name="uf_padrao" maxlength="2" value="<?= e(setting('uf_padrao')) ?>"></div>
     </div>
+  </div>
+  <div class="caixa">
+    <h2>Cadastro, catálogo e documentos</h2>
+    <?php foreach (['exigir_email_confirmado' => ['0', 'Exigir e-mail confirmado antes de comprar (confira antes se o e-mail do site está saindo)'], 'catalogo_aprovacao' => ['1', 'Procedimentos e categorias sugeridos pelas clínicas passam pela sua aprovação'], 'habilitacao_aprovacao' => ['1', 'Conferir a habilitação do profissional em odontologia, estética e fisioterapia antes de publicar']] as $k => [$d, $n]): ?><label class="check"><input type="checkbox" name="<?= $k ?>" value="1" <?= setting($k, $d) === '1' ? 'checked' : '' ?>> <span><?= $n ?></span></label><?php endforeach; ?>
+    <div class="campo" style="max-width:320px;margin-top:12px"><label for="rd">Apagar documentos médicos depois de (dias)</label><input id="rd" type="number" name="retencao_docs_dias" min="7" max="365" value="<?= Documentos::dias() ?>"><div class="ajuda">Contados do fim do orçamento.</div></div>
   </div>
   <button class="btn btn-lg">Salvar configurações</button>
 </form>

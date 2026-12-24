@@ -80,5 +80,5 @@
 </div>
 <div class="caixa">
   <h3>Comissão sobre as suas vendas</h3>
-  <p>Hoje a comissão aplicada à sua clínica parte de <strong><?= pct(Orders::commissionPct($c, null)) ?></strong>. <a href="<?= url('painel/comissoes') ?>">Ver a tabela por serviço e as mudanças avisadas</a>.</p>
+  <p>Hoje a comissão aplicada à sua clínica parte de <strong><?= pct(Commission::pct($c, null)) ?></strong>. <a href="<?= url('painel/comissoes') ?>">Ver a tabela por serviço e as mudanças avisadas</a>.</p>
 </div>

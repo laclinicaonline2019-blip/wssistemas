@@ -11,6 +11,8 @@ require __DIR__ . '/app/bootstrap.php';
 try {
     Upgrade::run();
     Orders::expireStale();
+    Commission::applyDue();
+    Promos::aplicar();
     Fechamento::daily();
     if (Conciliacao::ready()) {
         $r = Conciliacao::run(date('Y-m-d', strtotime('-60 days')), date('Y-m-d'));

@@ -149,9 +149,10 @@ final class ClinicController
     public function offers(): void
     {
         $c = Auth::requireClinic();
-        $list = DB::all('SELECT o.*, ca.nome AS categoria, d.nome AS medico FROM offers o JOIN categories ca ON ca.id = o.category_id
-                         LEFT JOIN doctors d ON d.id = o.doctor_id WHERE o.clinic_id = ? ORDER BY o.ativo DESC, ca.ordem, o.titulo', [$c['id']]);
-        view('clinic/offers', ['c' => $c, 'list' => $list, 'title' => 'Procedimentos'], 'panel');
+        $tipo = isset(Ofertas::TIPOS[$_GET['tipo'] ?? '']) ? $_GET['tipo'] : '';
+        $list = DB::all('SELECT o.*, ca.nome AS categoria, ca.ativo AS cat_ativo, pr.status AS proc_status, pr.ativo AS proc_ativo, d.nome AS medico, (SELECT COUNT(*) FROM order_items i WHERE i.offer_id = o.id) AS hist FROM offers o JOIN categories ca ON ca.id = o.category_id
+                         LEFT JOIN procedures pr ON pr.id = o.procedure_id LEFT JOIN doctors d ON d.id = o.doctor_id WHERE o.clinic_id = ?' . ($tipo ? " AND o.tipo = '$tipo'" : '') . ' ORDER BY o.ativo DESC, ca.ordem, o.titulo', [$c['id']]);
+        view('clinic/offers', ['c' => $c, 'list' => $list, 'tipo' => $tipo, 'title' => 'Procedimentos'], 'panel');
     }
 
     public function offerForm(?string $id = null): void
@@ -159,11 +160,15 @@ final class ClinicController
         $c = Auth::requireClinic();
         $o = $id ? DB::one('SELECT * FROM offers WHERE id = ? AND clinic_id = ?', [(int)$id, $c['id']]) : null;
         if ($id && !$o) abort(404);
+        $tipo = isset(Ofertas::TIPOS[$_GET['tipo'] ?? '']) ? $_GET['tipo'] : 'procedimento';
+        $cats = Catalog::arvore();
+        $com = [];
+        foreach ($cats as $k) $com[$k['id']] = Commission::pct($c, (int)$k['id'], null);
         view('clinic/offer_form', [
-            'c' => $c, 'o' => $o ?? ['id' => null, 'category_id' => $_GET['categoria'] ?? null, 'specialty_id' => null, 'doctor_id' => null,
-                'titulo' => '', 'descricao' => '', 'itens_pacote' => '', 'preparo' => '', 'prazo_resultado' => '',
-                'preco_cheio' => '', 'preco' => '', 'estoque' => '', 'validade_dias' => 60, 'sessoes' => 1, 'requer_agendamento' => 1, 'ativo' => 1],
-            'cats' => Catalog::categories(), 'esps' => Catalog::specialties(),
+            'c' => $c, 'o' => $o ?? ['id' => null, 'category_id' => $_GET['categoria'] ?? null, 'specialty_id' => null, 'doctor_id' => null, 'procedure_id' => null, 'tipo' => $tipo,
+                'titulo' => '', 'descricao' => '', 'itens_pacote' => '', 'preparo' => '', 'prazo_resultado' => '', 'disponibilidade' => '', 'preco_normal' => null, 'promo_preco' => null, 'promo_inicio' => null, 'promo_fim' => null,
+                'preco_cheio' => '', 'preco' => '', 'estoque' => '', 'validade_dias' => 60, 'sessoes' => $tipo === 'sessoes' ? 10 : 1, 'requer_agendamento' => 1, 'ativo' => 1, 'habilitacao' => 'ok'],
+            'cats' => $cats, 'com' => $com, 'esps' => Catalog::specialties(), 'procs' => Procedimentos::lista(null), 'procNome' => $o && $o['procedure_id'] ? DB::value('SELECT nome FROM procedures WHERE id = ?', [$o['procedure_id']]) : '',
             'docs' => DB::all('SELECT * FROM doctors WHERE clinic_id = ? AND ativo = 1 ORDER BY nome', [$c['id']]),
             'title' => $o ? 'Editar procedimento' : 'Novo procedimento',
         ], 'panel');
@@ -175,52 +180,37 @@ final class ClinicController
         $id = (int)input('id');
         $old = $id ? DB::one('SELECT * FROM offers WHERE id = ? AND clinic_id = ?', [$id, $c['id']]) : null;
         if ($id && !$old) abort(404);
-
-        $cheio = parse_money(input('preco_cheio'));
-        $preco = parse_money(input('preco'));
-        if ($cheio <= 0) $cheio = $preco;
-        $docId = (int)input('doctor_id') ?: null;
-        if ($docId && !DB::value('SELECT COUNT(*) FROM doctors WHERE id = ? AND clinic_id = ?', [$docId, $c['id']])) $docId = null;
-        $estoque = trim((string)input('estoque'));
-        if ((string)input('category_id') === 'novo') {
-            $novoId = Catalog::createServiceFromClinic((string)input('novo_servico'), (int)$c['id']);
-            if (!$novoId) { keep_old(); flash('erro', 'Digite o nome do serviço novo (3 a 80 letras).'); redirect($id ? "painel/ofertas/$id/editar" : 'painel/ofertas/nova'); }
-            $_POST['category_id'] = $novoId;
-            if (!DB::value('SELECT COUNT(*) FROM clinic_services WHERE clinic_id = ? AND category_id = ?', [$c['id'], $novoId])) {
-                DB::insert('clinic_services', ['clinic_id' => $c['id'], 'category_id' => $novoId]);
-            }
-        }
-        $d = [
-            'category_id' => (int)input('category_id'), 'specialty_id' => (int)input('specialty_id') ?: null, 'doctor_id' => $docId,
-            'titulo' => trim((string)input('titulo')), 'descricao' => trim((string)input('descricao')) ?: null,
-            'itens_pacote' => trim((string)input('itens_pacote')) ?: null, 'preparo' => trim((string)input('preparo')) ?: null,
-            'prazo_resultado' => trim((string)input('prazo_resultado')) ?: null, 'requer_agendamento' => input('requer_agendamento') ? 1 : 0,
-            'preco_cheio' => $cheio, 'preco' => $preco, 'estoque' => $estoque === '' ? null : max(0, (int)$estoque),
-            'validade_dias' => max(7, min(365, (int)input('validade_dias', 60))), 'sessoes' => max(1, min(200, (int)input('sessoes', 1))), 'ativo' => input('ativo') ? 1 : 0,
-        ];
-        $erros = [];
+        $volta = $id ? "painel/ofertas/$id/editar" : 'painel/ofertas/nova';
         try {
-            Contatos::exigir(['Nome' => $d['titulo'], 'Descrição' => $d['descricao'], 'Itens do pacote' => $d['itens_pacote'], 'Preparo' => $d['preparo'], 'Prazo do resultado' => $d['prazo_resultado']]);
-        } catch (RuntimeException $e) { $erros[] = $e->getMessage(); }
-        if (mb_strlen($d['titulo']) < 4) $erros[] = 'Dê um nome claro ao procedimento.';
-        if (!DB::value('SELECT COUNT(*) FROM categories WHERE id = ? AND ativo = 1', [$d['category_id']])) $erros[] = 'Escolha a categoria.';
-        if ($preco < 1) $erros[] = 'Informe o preço Facilit (valor que o paciente paga).';
-        if ($preco > $cheio) $erros[] = 'O preço Facilit não pode ser maior que o preço de balcão.';
-        if ($erros) {
+            $in = $_POST;
+            if ((string)input('category_id') === 'novo') {
+                $in['category_id'] = Catalog::createServiceFromClinic((string)input('novo_servico'), (int)$c['id']);
+                if (!$in['category_id']) throw new RuntimeException('Digite o nome da categoria nova (3 a 80 letras).');
+            }
+            $in['requer_agendamento'] = input('requer_agendamento') ? 1 : 0;
+            $in['ativo'] = input('ativo') ? 1 : 0;
+            unset($in['procedure_id']); // vale o nome escolhido na lista do catálogo
+            $d = Ofertas::montar($c, $old, $in);
+            Ofertas::gravar($c, $old, $d);
+        } catch (RuntimeException $e) {
             keep_old();
-            foreach ($erros as $e) flash('erro', $e);
-            redirect($id ? "painel/ofertas/$id/editar" : 'painel/ofertas/nova');
+            flash('erro', $e->getMessage());
+            redirect($volta);
         }
-        $d['slug'] = slugify($d['titulo']);
-        $d['updated_at'] = now();
-        if ($old) {
-            DB::update('offers', $d, 'id = :id', ['id' => $id]);
-            flash('ok', 'Procedimento atualizado.');
-        } else {
-            DB::insert('offers', $d + ['clinic_id' => $c['id'], 'created_at' => now()]);
-            flash('ok', 'Procedimento publicado.' . ($c['status'] !== 'ativa' ? ' Ele aparece na vitrine assim que a clínica for aprovada.' : ''));
-        }
-        redirect(input('mais') ? 'painel/ofertas/nova?categoria=' . $d['category_id'] : 'painel/ofertas');
+        $pend = Ofertas::pendencia($d + ['proc_status' => $d['procedure_id'] ? DB::value('SELECT status FROM procedures WHERE id = ?', [$d['procedure_id']]) : null, 'cat_ativo' => DB::value('SELECT ativo FROM categories WHERE id = ?', [$d['category_id']])]);
+        flash('ok', ($old ? 'Procedimento atualizado.' : 'Procedimento salvo.') . ($pend ? ' ' . $pend . ': aparece no site depois disso.' : ($c['status'] !== 'ativa' ? ' Ele aparece na vitrine assim que a clínica for aprovada.' : '')));
+        redirect(input('mais') ? 'painel/ofertas/nova?tipo=' . $d['tipo'] . '&categoria=' . $d['category_id'] : 'painel/ofertas');
+    }
+
+    public function offerDelete(string $id): void
+    {
+        $c = Auth::requireClinic();
+        $o = DB::one('SELECT * FROM offers WHERE id = ? AND clinic_id = ?', [(int)$id, $c['id']]);
+        if (!$o) abort(404);
+        $foi = Ofertas::excluir($o);
+        Security::audit($foi ? 'oferta.excluir' : 'oferta.desativar', 'offer', (int)$o['id'], ['titulo' => $o['titulo']]);
+        flash('ok', $foi ? 'Procedimento excluído.' : 'Este procedimento tem vendas ou campanhas no histórico, então foi só desativado.');
+        redirect('painel/ofertas');
     }
 
     public function offerToggle(string $id): void
@@ -236,11 +226,8 @@ final class ClinicController
         $o = DB::one('SELECT * FROM offers WHERE id = ? AND clinic_id = ?', [(int)$id, $c['id']]);
         if (!$o) abort(404);
         unset($o['id']);
-        $o['titulo'] .= ' (cópia)';
-        $o['vendidos'] = 0;
-        $o['ativo'] = 0;
-        $o['destaque_ate'] = null;
-        $o['created_at'] = now();
+        $o = array_merge($o, ['vendidos' => 0, 'ativo' => 0, 'destaque_ate' => null, 'created_at' => now(), 'updated_at' => null, 'preco' => $o['preco_normal'] ?? $o['preco'], 'preco_normal' => null, 'promo_preco' => null, 'promo_inicio' => null, 'promo_fim' => null]);
+        if ($o['tipo'] === 'pacote') { $o['titulo'] = mb_substr($o['titulo'], 0, 180) . ' (cópia)'; $o['slug'] = slugify($o['titulo']); }
         $new = DB::insert('offers', $o);
         flash('ok', 'Cópia criada (pausada). Ajuste e publique.');
         redirect("painel/ofertas/$new/editar");
@@ -433,7 +420,7 @@ final class ClinicController
         $c = Auth::requireClinic();
         $sel = array_column(Catalog::clinicServices((int)$c['id']), 'id');
         view('clinic/services', ['c' => $c, 'cats' => Catalog::categories(), 'sel' => $sel,
-            'comissao' => (float)setting('comissao_padrao', 15), 'title' => 'Serviços oferecidos'], 'panel');
+            'com' => array_column(Commission::tableForClinic($c), 'pct', 'id'), 'title' => 'Serviços oferecidos'], 'panel');
     }
 
     public function servicesSave(): void
@@ -441,7 +428,7 @@ final class ClinicController
         $c = Auth::requireClinic();
         $this->semContato(['Serviços novos' => (string)input('novos_servicos')], 'painel/servicos');
         $criados = Catalog::saveClinicServices((int)$c['id'], array_filter((array)($_POST['servicos'] ?? []), 'is_numeric'), (string)input('novos_servicos'));
-        flash('ok', 'Serviços salvos.' . ($criados ? ' Novo(s) serviço(s) criado(s): ' . implode(', ', $criados) . ', com a comissão padrão de ' . pct(setting('comissao_padrao', 15)) . '.' : ''));
+        flash('ok', 'Serviços salvos.' . ($criados ? ' Novo(s) serviço(s) criado(s): '   . implode(', ', $criados) . '. Aparecem no site depois da aprovação da Facilit Saúde.' : ''));
         redirect('painel/servicos');
     }
 
@@ -524,6 +511,8 @@ final class ClinicController
             $d[$k] = trim((string)input($k));
         }
         $d['uf'] = mb_strtoupper(mb_substr($d['uf'], 0, 2));
+        if (!in_array($d['uf'], Geo::UFS, true) || $d['cidade'] === '') { keep_old(); flash('erro', 'Informe a cidade e a UF.'); redirect('painel/perfil'); }
+        if (isset($_POST['h'])) try { $d['horarios'] = Geo::horarios((array)$_POST['h']); } catch (RuntimeException $e) { keep_old(); flash('erro', $e->getMessage()); redirect('painel/perfil'); }
         if (mb_strlen($d['nome']) < 3 || $d['bairro'] === '' || $d['endereco'] === '') { flash('erro', 'Nome, endereço e bairro são obrigatórios.'); redirect('painel/perfil'); }
         $this->semContato(['Nome fantasia' => $d['nome'], 'Sobre a clínica' => $d['descricao'], 'Horário' => $d['horario'], 'Complemento' => $d['complemento'], 'Responsável técnico' => $d['responsavel_tecnico'], 'Endereço' => $d['endereco'], 'Bairro' => $d['bairro']], 'painel/perfil');
         $espera = false;
@@ -535,7 +524,12 @@ final class ClinicController
             flash('erro', $e->getMessage());
             redirect('painel/perfil');
         }
+        if (!Auth::gerenciando() && Auth::responsavel()) {
+            $d['autoriza_admin'] = input('autoriza_admin') ? 1 : 0;
+            if ((int)$d['autoriza_admin'] !== (int)$c['autoriza_admin']) { $d['autoriza_obs'] = $d['autoriza_admin'] ? 'Autorizado no painel por ' . Auth::user()['nome'] . ' em ' . date('d/m/Y H:i') : null; Security::audit($d['autoriza_admin'] ? 'clinica.autorizacao' : 'clinica.autorizacao_retirada', 'clinic', (int)$c['id']); }
+        }
         DB::update('clinics', $d, 'id = :id', ['id' => $c['id']]);
+        if ($c['lat'] === null || array_diff_assoc(array_intersect_key($d, array_flip(['endereco', 'numero', 'bairro', 'cidade', 'uf', 'cep'])), array_map('strval', array_intersect_key($c, $d)))) Geo::clinica((int)$c['id']);
         flash('ok', 'Perfil atualizado.' . ($espera ? ' A imagem nova aparece depois da conferência da Facilit Saúde.' : ''));
         redirect('painel/perfil');
     }

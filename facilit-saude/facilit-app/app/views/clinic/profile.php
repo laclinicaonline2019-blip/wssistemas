@@ -14,7 +14,8 @@
       <div class="campo"><label for="registro_conselho">Registro no conselho</label><input id="registro_conselho" name="registro_conselho" value="<?= e($c['registro_conselho']) ?>"></div>
     </div>
     <div class="campo"><label for="descricao">Sobre a clínica</label><textarea id="descricao" name="descricao" maxlength="1500"><?= e($c['descricao']) ?></textarea></div>
-    <div class="campo"><label for="horario">Horário de atendimento</label><textarea id="horario" name="horario" placeholder="Seg a Sex: 7h às 18h&#10;Sáb: 7h às 12h"><?= e($c['horario']) ?></textarea></div>
+    <?php partial('hours_fields', ['json' => $c['horarios']]); ?>
+    <div class="campo"><label for="horario">Observação sobre o horário (opcional)</label><textarea id="horario" name="horario" placeholder="Coleta só até as 10h"><?= e($c['horario']) ?></textarea></div>
   </div>
   <div class="caixa">
     <h3>Endereço</h3>
@@ -36,5 +37,6 @@
     </div>
     <p class="small muted" style="margin:0">Fotos do ambiente ficam em <a href="<?= url('painel/fotos') ?>">Fotos da clínica</a>.</p>
   </div>
+  <?php if (Auth::responsavel() && !Auth::gerenciando()): ?><div class="caixa"><h3>Ajuda da Facilit Saúde</h3><label class="check"><input type="checkbox" name="autoriza_admin" value="1" <?= (int)$c['autoriza_admin'] ? 'checked' : '' ?>> <span>Autorizo a equipe Facilit Saúde a cadastrar procedimentos e alterar preços e ofertas em nome da clínica. Posso desligar quando quiser; tudo fica registrado.</span></label><?php if ($c['autoriza_obs']): ?><p class="small muted" style="margin:8px 0 0"><?= e($c['autoriza_obs']) ?></p><?php endif; ?></div><?php endif; ?>
   <button class="btn btn-lg">Salvar perfil</button>
 </form>

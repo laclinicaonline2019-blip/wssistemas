@@ -24,9 +24,10 @@ final class AdminController
         ];
         $porDia = DB::all('SELECT ' . DB::dateOf('paid_at') . " AS dia, SUM(total) AS gmv, SUM(commission_value) AS receita FROM orders
                           WHERE paid_at >= ? AND status NOT IN ('cancelado','estornado') GROUP BY dia ORDER BY dia", [date('Y-m-d', strtotime('-29 days'))]);
-        $novosServicos = DB::all('SELECT ca.*, cl.nome AS clinica FROM categories ca LEFT JOIN clinics cl ON cl.id = ca.criada_por_clinic_id
-                                  WHERE ca.criada_por_clinic_id IS NOT NULL AND ca.created_at > ? ORDER BY ca.id DESC', [date('Y-m-d H:i:s', strtotime('-14 days'))]);
-        view('admin/dashboard', compact('k', 'pend', 'ultimos', 'totais', 'porDia', 'novosServicos') + ['title' => 'Visão geral'], 'panel');
+        $novosServicos = DB::all("SELECT p.nome, cl.nome AS clinica FROM procedures p LEFT JOIN clinics cl ON cl.id = p.sugerido_por_clinic_id WHERE p.status = 'pendente'
+                                  UNION ALL SELECT ca.nome, cl.nome FROM categories ca LEFT JOIN clinics cl ON cl.id = ca.criada_por_clinic_id WHERE ca.situacao = 'pendente' LIMIT 12");
+        $quadro = Indicadores::visaoGeral(date('Y-m-01'), date('Y-m-d'));
+        view('admin/dashboard', compact('quadro', 'k', 'pend', 'ultimos', 'totais', 'porDia', 'novosServicos') + ['title' => 'Visão geral'], 'panel');
     }
 
     /* ---------------- Clínicas ---------------- */
@@ -37,10 +38,14 @@ final class AdminController
         $q = trim((string)($_GET['q'] ?? ''));
         $where = '1=1'; $p = [];
         if ($st) { $where .= ' AND c.status = ?'; $p[] = $st; }
-        if ($q) { $where .= ' AND (c.nome LIKE ? OR c.cnpj LIKE ? OR c.bairro LIKE ?)'; array_push($p, "%$q%", "%$q%", "%$q%"); }
-        $list = DB::all("SELECT c.*, (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = c.id AND o.ativo = 1) AS ofertas,
+        if ($q) { $where .= ' AND (c.nome LIKE ? OR c.cnpj LIKE ? OR c.bairro LIKE ? OR c.cidade LIKE ?)'; array_push($p, "%$q%", "%$q%", "%$q%", "%$q%"); }
+        $list = DB::all("SELECT c.*, m.nome AS matriz,
+                                (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = c.id AND o.ativo = 1 AND o.preco_normal IS NOT NULL) AS promocoes,
+                                (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = c.id AND o.ativo = 1 AND o.tipo <> 'procedimento') AS pacotes,
+                                (SELECT COUNT(*) FROM campaigns k WHERE k.clinic_id = c.id AND k.status = 'aprovada' AND k.inicio <= NOW() AND k.fim >= NOW()) AS campanhas,
+                                (SELECT COUNT(*) FROM orders o WHERE o.clinic_id = c.id AND o.paid_at IS NOT NULL AND o.status NOT IN ('cancelado','estornado')) AS vendas, (SELECT COUNT(*) FROM offers o WHERE o.clinic_id = c.id AND o.ativo = 1) AS ofertas,
                                 (SELECT COALESCE(SUM(total),0) FROM orders o WHERE o.clinic_id = c.id AND o.paid_at IS NOT NULL AND o.status NOT IN ('cancelado','estornado')) AS vendido
-                         FROM clinics c WHERE $where ORDER BY c.status = 'pendente' DESC, c.nome", $p);
+                         FROM clinics c LEFT JOIN clinics m ON m.id = c.matriz_id WHERE $where ORDER BY c.status = 'pendente' DESC, COALESCE(m.nome, c.nome), c.matriz_id IS NOT NULL, c.nome", $p);
         view('admin/clinics', ['list' => $list, 'st' => $st, 'q' => $q, 'title' => 'Clínicas'], 'panel');
     }
 
@@ -50,7 +55,15 @@ final class AdminController
         if (!$c) abort(404);
         $owner = DB::one('SELECT * FROM users WHERE id = ?', [$c['user_id']]);
         $ofertas = DB::all('SELECT o.*, ca.nome AS categoria FROM offers o JOIN categories ca ON ca.id = o.category_id WHERE o.clinic_id = ? ORDER BY o.titulo', [$c['id']]);
-        view('admin/clinic', ['c' => $c, 'owner' => $owner, 'ofertas' => $ofertas, 'servicos' => Catalog::clinicServices((int)$c['id']),
+        $cat = is_numeric($_GET['sim_cat'] ?? null) ? (int)$_GET['sim_cat'] : null; $sim = null;
+        if (isset($_GET['sim_preco']) && ($sp = parse_money($_GET['sim_preco'])) >= 1) {
+            try { $sp = min($sp, 100000); $sim = Commission::simular($c, $cat, is_numeric($_GET['sim_proc'] ?? null) ? (int)$_GET['sim_proc'] : null, $sp, Commission::ler($_GET['sim_pct'] ?? '')); } catch (RuntimeException $e) { flash('erro', $e->getMessage()); }
+        }
+        view('admin/clinic', ['sim' => $sim, 'regras' => Commission::regrasDa((int)$c['id']), 'tabela' => Commission::tableForClinic($c), 'mudancas' => DB::all('SELECT ch.*, u.nome AS admin FROM commission_changes ch LEFT JOIN users u ON u.id = ch.admin_id WHERE ch.clinic_id = ? OR (ch.escopo = \'clinica\' AND ch.referencia_id = ?) ORDER BY ch.id DESC LIMIT 20', [$c['id'], $c['id']]),
+            'cats' => Catalog::arvore(), 'procs' => DB::all('SELECT DISTINCT p.id, p.nome FROM offers o JOIN procedures p ON p.id = o.procedure_id WHERE o.clinic_id = ? ORDER BY p.nome', [$c['id']]), 'camps' => DB::all('SELECT id, titulo FROM campaigns WHERE clinic_id = ? AND fim >= NOW() ORDER BY id DESC', [$c['id']]),
+            'equipe' => Clinicas::equipe((int)$c['id']), 'matriz' => $c['matriz_id'] ? DB::one('SELECT id, nome FROM clinics WHERE id = ?', [$c['matriz_id']]) : null, 'filiais' => DB::all('SELECT id, nome, cidade, bairro, status FROM clinics WHERE matriz_id = ? ORDER BY nome', [$c['id']]),
+            'vendas' => DB::one("SELECT COUNT(*) AS n, COALESCE(SUM(total),0) AS total, COALESCE(SUM(clinic_value),0) AS clinica, COALESCE(SUM(commission_value),0) AS comissao FROM orders WHERE clinic_id = ? AND paid_at IS NOT NULL AND status NOT IN ('cancelado','estornado')", [$c['id']]),
+            'c' => $c, 'owner' => $owner, 'ofertas' => $ofertas, 'servicos' => Catalog::clinicServices((int)$c['id']),
             'fotos' => Catalog::photos((int)$c['id'], true), 'title' => $c['nome']], 'panel');
     }
 
@@ -59,6 +72,8 @@ final class AdminController
         $c = DB::one('SELECT * FROM clinics WHERE id = ?', [(int)$id]);
         if (!$c) abort(404);
         $acao = (string)input('acao');
+        if ($acao === 'comissao' && !Auth::adminPode('comissoes')) abort(403, 'Só administradores com a área "Definir comissões" podem alterar.');
+        if (in_array($acao, ['recebimento', 'ciclo', 'inadimplente', 'em_dia'], true) && !Auth::adminPode('financeiro')) abort(403, 'Só administradores com a área "Pedidos e financeiro" podem alterar.');
         if ($acao === 'aprovar') {
             DB::update('clinics', ['status' => 'ativa', 'aprovada_em' => $c['aprovada_em'] ?: now(), 'motivo_status' => null, 'suspensa_por_debito' => 0], 'id = :id', ['id' => $c['id']]);
             notify(null, (int)$c['id'], 'Sua clínica foi aprovada! Os procedimentos já podem aparecer na vitrine.', 'painel', 'conta');
@@ -70,8 +85,7 @@ final class AdminController
             Security::audit('clinica.suspender', 'clinic', (int)$c['id'], ['motivo' => input('motivo')]);
             flash('ok', 'Clínica suspensa.');
         } elseif ($acao === 'comissao') {
-            $v = trim((string)input('commission_pct'));
-            $novo = $v === '' ? null : max(0, min(50, parse_money($v)));
+            try { $novo = Commission::ler(input('commission_pct')); } catch (RuntimeException $e) { flash('erro', $e->getMessage()); redirect('admin/clinicas/' . $c['id'] . '#comissoes'); }
             $msg = Commission::schedule('clinica', (int)$c['id'], $novo, (string)input('vigencia', date('Y-m-d')), trim((string)input('motivo')));
             Security::audit('comissao.clinica', 'clinic', (int)$c['id'], ['novo' => $novo]);
             flash('ok', $msg ? 'Comissão alterada e clínica avisada: ' . $msg : 'Nada mudou.');
@@ -169,38 +183,7 @@ final class AdminController
         redirect('admin/pedidos/' . $o['id']);
     }
 
-    /* ---------------- Serviços (categorias) e especialidades ---------------- */
-
-    public function categories(): void
-    {
-        $cats = DB::all('SELECT ca.*, cl.nome AS clinica_criadora, (SELECT COUNT(*) FROM offers o WHERE o.category_id = ca.id AND o.ativo = 1) AS ofertas
-                         FROM categories ca LEFT JOIN clinics cl ON cl.id = ca.criada_por_clinic_id ORDER BY ca.ordem, ca.nome');
-        $esps = DB::all('SELECT * FROM specialties ORDER BY nome');
-        view('admin/categories', ['cats' => $cats, 'esps' => $esps, 'padrao' => (float)setting('comissao_padrao', 15), 'title' => 'Serviços'], 'panel');
-    }
-
-    public function categorySave(): void
-    {
-        $id = (int)input('id');
-        $d = ['nome' => trim((string)input('nome')), 'icone' => preg_replace('/[^a-z]/', '', (string)input('icone')) ?: 'tag',
-            'descricao' => trim((string)input('descricao')) ?: null, 'ordem' => (int)input('ordem'), 'ativo' => input('ativo') ? 1 : 0];
-        if (mb_strlen($d['nome']) < 3) { flash('erro', 'Nome inválido.'); redirect('admin/categorias'); }
-        $v = trim((string)input('commission_pct'));
-        $novoPct = $v === '' ? null : max(0, min(50, parse_money($v)));
-        if ($id) {
-            $cat = DB::one('SELECT * FROM categories WHERE id = ?', [$id]);
-            DB::update('categories', $d, 'id = :id', ['id' => $id]);
-            $msg = Commission::schedule('categoria', $id, $novoPct, (string)input('vigencia', date('Y-m-d')), trim((string)input('motivo')));
-            if ($msg) flash('ok', 'Clínicas avisadas: ' . $msg);
-        } else {
-            $d['slug'] = slugify($d['nome']);
-            if (DB::value('SELECT COUNT(*) FROM categories WHERE slug = ?', [$d['slug']])) { flash('erro', 'Já existe um serviço com esse nome.'); redirect('admin/categorias'); }
-            DB::insert('categories', $d + ['commission_pct' => $novoPct, 'created_at' => now()]);
-        }
-        Security::audit('categoria.salvar', 'category', $id ?: null, $d);
-        flash('ok', 'Serviço salvo.');
-        redirect('admin/categorias');
-    }
+    /* ---------------- Especialidades ---------------- */
 
     public function specialtySave(): void
     {
@@ -218,20 +201,40 @@ final class AdminController
 
     public function commissions(): void
     {
+        $f = is_numeric($_GET['clinica'] ?? null) ? (int)$_GET['clinica'] : 0;
         view('admin/commissions', [
-            'padrao' => (float)setting('comissao_padrao', 15),
-            'hist' => DB::all('SELECT ch.*, u.nome AS admin FROM commission_changes ch LEFT JOIN users u ON u.id = ch.admin_id ORDER BY ch.id DESC LIMIT 100'),
-            'negociadas' => DB::all('SELECT id, nome, commission_pct FROM clinics WHERE commission_pct IS NOT NULL ORDER BY nome'),
-            'title' => 'Comissões',
+            'padrao' => Commission::padrao(), 'fcli' => $f, 'cats' => Catalog::arvore(),
+            'hist' => DB::all('SELECT ch.*, u.nome AS admin, c.nome AS clinica FROM commission_changes ch LEFT JOIN users u ON u.id = ch.admin_id LEFT JOIN clinics c ON c.id = COALESCE(ch.clinic_id, CASE WHEN ch.escopo = \'clinica\' THEN ch.referencia_id END)' . ($f ? ' WHERE c.id = ' . $f : '') . ' ORDER BY ch.aplicada = 0 DESC, ch.id DESC LIMIT 150'),
+            'negociadas' => DB::all("SELECT c.id, c.nome, c.commission_pct, (SELECT COUNT(*) FROM commission_rules r WHERE r.clinic_id = c.id) AS regras FROM clinics c WHERE c.commission_pct IS NOT NULL OR EXISTS (SELECT 1 FROM commission_rules r WHERE r.clinic_id = c.id) ORDER BY c.nome"),
+            'clinicas' => DB::all('SELECT id, nome FROM clinics ORDER BY nome'), 'title' => 'Comissões',
         ], 'panel');
     }
 
     public function commissionSave(): void
     {
-        $novo = max(0, min(50, parse_money(input('comissao_padrao'))));
-        $msg = Commission::schedule('padrao', null, $novo, (string)input('vigencia', date('Y-m-d')), trim((string)input('motivo')));
-        Security::audit('comissao.padrao', 'setting', null, ['novo' => $novo, 'vigencia' => input('vigencia')]);
-        flash('ok', $msg ? 'Mudança registrada e clínicas avisadas: ' . $msg : 'A comissão já é essa.');
+        try {
+            if (input('acao') === 'cancelar') {
+                Commission::cancelar((int)input('id'));
+                Security::audit('comissao.cancelar_agendada', 'commission', (int)input('id'));
+                flash('ok', 'Mudança agendada cancelada.');
+                redirect('admin/comissoes#historico');
+            }
+            if (input('acao') === 'tarifas') {
+                foreach (['tarifa_pix', 'tarifa_boleto', 'tarifa_cartao_pct', 'tarifa_cartao_fixa'] as $k) {
+                    if (!preg_match('/^\d{1,3}([.,]\d{1,2})?$/', trim((string)input($k)))) throw new RuntimeException('Confira as tarifas: use números como 1,99.');
+                    set_setting($k, (string)parse_money(input($k)));
+                }
+                set_setting('tarifa_politica', input('tarifa_politica') === 'clinica' ? 'clinica' : 'impedir');
+                Security::audit('comissao.tarifas', 'setting');
+                flash('ok', 'Tarifas salvas. Valem para as próximas vendas.');
+                redirect('admin/comissoes#tarifas');
+            }
+            $novo = Commission::ler(input('comissao_padrao'));
+            if ($novo === null) throw new RuntimeException('Digite a comissão padrão. Use 0 para comissão zero.');
+            $msg = Commission::schedule('padrao', null, $novo, (string)input('vigencia', date('Y-m-d')), trim((string)input('motivo')));
+            Security::audit('comissao.padrao', 'setting', null, ['novo' => $novo, 'vigencia' => input('vigencia')]);
+            flash('ok', $msg ? 'Mudança registrada e clínicas avisadas: ' . $msg : 'A comissão já é essa.');
+        } catch (RuntimeException $e) { flash('erro', $e->getMessage()); }
         redirect('admin/comissoes');
     }
 
@@ -297,19 +300,27 @@ final class AdminController
         $where = '1=1'; $p = [];
         if ($q) { $where .= ' AND (nome LIKE ? OR email LIKE ? OR cpf LIKE ?)'; array_push($p, "%$q%", "%$q%", "%$q%"); }
         if ($role) { $where .= ' AND role = ?'; $p[] = $role; }
-        view('admin/users', ['list' => DB::all("SELECT * FROM users WHERE $where ORDER BY id DESC LIMIT 200", $p), 'q' => $q, 'role' => $role, 'title' => 'Usuários'], 'panel');
+        view('admin/users', ['link' => null, 'list' => DB::all("SELECT * FROM users WHERE $where ORDER BY id DESC LIMIT 200", $p), 'q' => $q, 'role' => $role, 'title' => 'Usuários'], 'panel');
     }
 
     public function userSave(string $id): void
     {
         $u = DB::one('SELECT * FROM users WHERE id = ?', [(int)$id]);
-        if (!$u || (int)$u['id'] === Auth::id()) { flash('erro', 'Ação não permitida.'); redirect('admin/usuarios'); }
+        if (!$u || (int)$u['id'] === Auth::id() || $u['anonimizado_em']) { flash('erro', 'Ação não permitida.'); redirect('admin/usuarios'); }
+        if (input('acao') === 'areas' && $u['role'] === 'admin') {
+            $a = array_intersect(array_keys(Auth::AREAS_ADMIN), (array)($_POST['areas'] ?? []));
+            if (!input('total') && !$a) { flash('erro', 'Marque acesso total ou pelo menos uma área.'); redirect('admin/usuarios?role=admin'); }
+            DB::update('users', ['admin_permissoes' => input('total') ? null : implode(',', $a)], 'id = :id', ['id' => $u['id']]);
+            Security::audit('usuario.areas', 'user', (int)$u['id'], ['areas' => input('total') ? 'total' : $a]);
+            flash('ok', 'Acesso de ' . $u['nome'] . ' atualizado.');
+            redirect('admin/usuarios?role=admin');
+        }
         if (input('acao') === 'alternar') {
             DB::update('users', ['ativo' => $u['ativo'] ? 0 : 1], 'id = :id', ['id' => $u['id']]);
             Security::audit($u['ativo'] ? 'usuario.bloquear' : 'usuario.desbloquear', 'user', (int)$u['id']);
             flash('ok', $u['ativo'] ? 'Usuário bloqueado.' : 'Usuário liberado.');
         } elseif (input('acao') === '2fa') {
-            DB::update('users', ['totp_secret' => null, 'totp_ativo' => 0], 'id = :id', ['id' => $u['id']]);
+            DB::update('users', ['totp_secret' => null, 'totp_ativo' => 0, 'totp_reserva' => null], 'id = :id', ['id' => $u['id']]);
             Security::audit('usuario.2fa_reset', 'user', (int)$u['id']);
             flash('ok', 'Verificação em duas etapas de ' . $u['email'] . ' removida. Peça para ativar de novo.');
         } elseif (input('acao') === 'senha') {
@@ -319,6 +330,19 @@ final class AdminController
             flash('ok', 'Senha temporária de ' . $u['email'] . ': ' . $nova . ' — passe para a pessoa por um canal seguro e peça para trocar.');
         }
         redirect('admin/usuarios');
+    }
+
+    /** Novo administrador ou atendente: recebe um link e cria a própria senha. */
+    public function userCreate(): void
+    {
+        $nome = trim((string)input('nome')); $email = mb_strtolower(trim((string)input('email')));
+        $a = array_intersect(array_keys(Auth::AREAS_ADMIN), (array)($_POST['areas'] ?? []));
+        $e = mb_strlen($nome) < 5 || !str_contains($nome, ' ') ? 'Informe nome e sobrenome.' : (!filter_var($email, FILTER_VALIDATE_EMAIL) ? 'E-mail inválido.' : (DB::value('SELECT COUNT(*) FROM users WHERE email = ?', [$email]) ? 'Este e-mail já tem conta.' : (!input('total') && !$a ? 'Marque acesso total ou pelo menos uma área.' : null)));
+        if ($e) { keep_old(); flash('erro', $e); redirect('admin/usuarios?role=admin#novo'); }
+        $id = DB::insert('users', ['role' => 'admin', 'nome' => mb_substr($nome, 0, 150), 'email' => $email, 'password_hash' => password_hash(bin2hex(random_bytes(20)), PASSWORD_DEFAULT), 'admin_permissoes' => input('total') ? null : implode(',', $a), 'ativo' => 1, 'created_at' => now()]);
+        Security::audit('usuario.criar_admin', 'user', $id, ['areas' => input('total') ? 'total' : $a]);
+        flash('ok', 'Acesso criado. O convite foi para o e-mail. Link de primeiro acesso, para enviar só a essa pessoa (vale 7 dias): ' . Clinicas::convite($id));
+        redirect('admin/usuarios?role=admin');
     }
 
     /* ---------------- Configurações ---------------- */
@@ -342,7 +366,10 @@ final class AdminController
         $g = array_intersect((array)($_POST['gateways'] ?? []), ['asaas', 'mercadopago', 'cielo']);
         set_setting('gateways_ativos', implode(',', $g));
         set_setting('pedido_expira_horas', (string)max(1, min(168, (int)input('pedido_expira_horas', 48))));
-        set_setting('admin_2fa_obrigatorio', input('admin_2fa_obrigatorio') ? '1' : '0');
+        set_setting('exigir_email_confirmado', input('exigir_email_confirmado') ? '1' : '0');
+        set_setting('catalogo_aprovacao', input('catalogo_aprovacao') ? '1' : '0');
+        set_setting('habilitacao_aprovacao', input('habilitacao_aprovacao') ? '1' : '0');
+        set_setting('retencao_docs_dias', (string)max(7, min(1825, (int)input('retencao_docs_dias', 90))));
         if (input('novo_token_asaas')) set_setting('asaas_webhook_token', bin2hex(random_bytes(16)));
         Security::audit('config.salvar', 'setting');
         flash('ok', 'Configurações salvas.');
@@ -351,8 +378,27 @@ final class AdminController
 
     public function events(): void
     {
-        view('admin/events', ['list' => DB::all('SELECT * FROM payment_events ORDER BY id DESC LIMIT 200'),
+        view('admin/events', ['atual' => PaymentGateway::sandbox() ? 'sandbox' : 'producao', 'list' => DB::all('SELECT * FROM payment_events ORDER BY id DESC LIMIT 200'),
             'audit' => DB::all('SELECT a.*, u.email FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 200'),
             'title' => 'Avisos e auditoria'], 'panel');
+    }
+
+    /** Aplica de novo um aviso do Asaas que falhou. Seguro: um aviso repetido não muda nada. */
+    public function eventReplay(string $id): void
+    {
+        $e = DB::one("SELECT * FROM payment_events WHERE id = ? AND gateway = 'asaas'", [(int)$id]);
+        $d = $e ? json_decode((string)$e['payload'], true) : null;
+        if (!is_array($d) || empty($d['event'])) { flash('erro', 'Este aviso não pode ser reprocessado.'); redirect('admin/eventos'); }
+        // Nunca confia no aviso guardado: consulta a cobrança como ela está hoje no Asaas
+        try {
+            $p = (new AsaasGateway())->payment((string)($d['payment']['id'] ?? ''));
+            if (!$p) throw new RuntimeException('A cobrança não foi encontrada no Asaas.');
+            $ev = ['CONFIRMED' => 'PAYMENT_CONFIRMED', 'RECEIVED' => 'PAYMENT_RECEIVED', 'REFUNDED' => 'PAYMENT_REFUNDED', 'OVERDUE' => 'PAYMENT_OVERDUE'][$p['status']] ?? (!empty($p['deleted']) ? 'PAYMENT_DELETED' : 'PAYMENT_' . $p['status']);
+            [$r, $oid] = AsaasGateway::processar(['event' => $ev, 'payment' => $p]);
+            DB::update('payment_events', ['resultado' => mb_substr('Reprocessado: ' . $r, 0, 190), 'order_id' => $oid, 'processado' => 1], 'id = :id', ['id' => $e['id']]);
+            Security::audit('webhook.reprocessar', 'payment_event', (int)$e['id'], ['resultado' => $r]);
+            flash('ok', 'Resultado: ' . $r);
+        } catch (Throwable $x) { flash('erro', $x instanceof RuntimeException ? $x->getMessage() : 'Não foi possível falar com o Asaas agora.'); if (!$x instanceof RuntimeException) log_app('Reprocessar falhou', ['erro' => $x->getMessage()]); }
+        redirect('admin/eventos');
     }
 }

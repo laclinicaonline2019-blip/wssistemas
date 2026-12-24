@@ -27,7 +27,7 @@
 <div class="kpis">
   <a class="kpi destaque" href="<?= url('painel/pedidos') ?>" style="text-decoration:none"><div class="v"><?= $pendentes ?></div><div class="r">pedido<?= $pendentes === 1 ? '' : 's' ?> esperando você aceitar</div></a>
   <div class="kpi"><div class="v"><?= (int)$vendasMes['n'] ?></div><div class="r">vendas neste mês</div></div>
-  <div class="kpi"><div class="v"><?= money($vendasMes['liquido']) ?></div><div class="r">líquido para a clínica no mês</div></div>
+  <?php if (Auth::pode('financeiro')): ?><div class="kpi"><div class="v"><?= money($vendasMes['liquido']) ?></div><div class="r">líquido para a clínica no mês</div></div><?php endif; ?>
   <div class="kpi"><div class="v"><?= (int)$c['rating_count'] ? number_format((float)$c['rating_avg'], 1, ',', '') . ' ★' : '—' ?></div><div class="r"><?= (int)$c['rating_count'] ?> avaliações</div></div>
 </div>
 

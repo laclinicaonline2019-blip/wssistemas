@@ -10,14 +10,6 @@ declare(strict_types=1);
  */
 final class Orders
 {
-    /** % de comissão aplicável: clínica (negociada) > categoria > padrão da plataforma. */
-    public static function commissionPct(array $clinic, ?float $categoryPct): float
-    {
-        if ($clinic['commission_pct'] !== null && $clinic['commission_pct'] !== '') return (float)$clinic['commission_pct'];
-        if ($categoryPct !== null) return $categoryPct;
-        return (float)setting('comissao_padrao', 12);
-    }
-
     /**
      * Calcula valores do pedido e o split.
      * @param array $lines  linhas do carrinho já carregadas do banco (offer + quantidade)
@@ -27,11 +19,13 @@ final class Orders
     {
         $subtotal = 0.0;
         $commission = 0.0;
-        foreach ($lines as $l) {
+        $linhas = [];
+        foreach ($lines as $k => $l) {
             $lineTotal = round((float)$l['preco'] * (int)$l['quantidade'], 2);
             $subtotal += $lineTotal;
-            $catPct = $l['cat_commission'] !== null ? (float)$l['cat_commission'] : null;
-            $commission += $lineTotal * self::commissionPct($clinic, $catPct) / 100;
+            $r = Commission::resolver($clinic, (int)($l['category_id'] ?? 0) ?: null, (int)($l['procedure_id'] ?? 0) ?: null, (int)($l['campaign_id'] ?? 0) ?: null);
+            $linhas[$k] = ['pct' => $r['pct'], 'origem' => $r['origem'], 'valor' => round($lineTotal * $r['pct'] / 100, 2)];
+            $commission += $linhas[$k]['valor'];
         }
         $subtotal = round($subtotal, 2);
         $commission = round($commission, 2);
@@ -59,8 +53,15 @@ final class Orders
             $commissionValue = $subtotal > 0 ? round($commission * $total / $subtotal, 2) : 0.0;
         }
         $clinicValue = round($total - $commissionValue, 2);
+        // Comissão de cada item, já com o efeito do cupom; o arredondamento sobra no último
+        $resta = $commissionValue;
+        foreach ($linhas as $k => $l) {
+            $linhas[$k]['valor'] = $k === array_key_last($linhas) ? round($resta, 2) : ($commission > 0 ? round($l['valor'] * $commissionValue / $commission, 2) : 0.0);
+            $resta -= $linhas[$k]['valor'];
+        }
 
         return [
+            'linhas' => $linhas,
             'subtotal' => $subtotal, 'desconto' => $desconto, 'total' => $total,
             'commission_value' => $commissionValue, 'clinic_value' => $clinicValue,
             'commission_pct' => $total > 0 ? round($commissionValue / $total * 100, 2) : 0.0,
@@ -89,9 +90,9 @@ final class Orders
         if (!$cartItems) return [];
         $ids = array_map('intval', array_keys($cartItems));
         $in = implode(',', array_fill(0, count($ids), '?'));
-        $rows = DB::all("SELECT o.*, c.nome AS categoria, c.commission_pct AS cat_commission
-                         FROM offers o JOIN categories c ON c.id = o.category_id
-                         WHERE o.id IN ($in) AND o.ativo = 1", $ids);
+        $rows = DB::all("SELECT o.*, c.nome AS categoria, GREATEST(c.requer_avaliacao, COALESCE(p.requer_avaliacao, 0)) AS requer_avaliacao, p.aviso AS aviso
+                         FROM offers o JOIN categories c ON c.id = o.category_id LEFT JOIN procedures p ON p.id = o.procedure_id
+                         WHERE o.id IN ($in) AND " . Catalog::visivelSql() . " ORDER BY o.clinic_id, o.id", $ids);
         foreach ($rows as &$r) {
             $r['quantidade'] = max(1, (int)$cartItems[$r['id']]);
             $r['titulo'] = Contatos::limpar($r['titulo']);
@@ -99,6 +100,7 @@ final class Orders
             if (empty($camps[$r['id']])) continue;
             // O preço da campanha vale só enquanto ela está no ar; depois volta o preço normal, com aviso na sacola
             $k = Campanhas::condicao((int)$camps[$r['id']], (int)$r['id']);
+            if ($k && (float)$k['preco_promo'] > (float)$r['preco']) continue; // a promoção da oferta está melhor que a campanha
             if ($k) $r = ['preco' => $k['preco_promo'], 'preco_cheio' => $k['preco_regular'], 'campaign_id' => $k['campaign_id'], 'condicoes' => Contatos::limpar($k['condicoes']), 'campanha' => $k['campanha']] + $r;
             else $r['campanha_fim'] = true;
         }
@@ -106,9 +108,10 @@ final class Orders
     }
 
     /** Cria o pedido reservando as vagas. Lança exceção em caso de falta de vagas. */
-    public static function create(array $user, array $clinic, array $lines, array $q, string $gateway, ?string $obs): array
+    public static function create(array $user, array $clinic, array $lines, array $q, string $gateway, ?string $obs, array $extra = []): array
     {
-        return DB::tx(function () use ($user, $clinic, $lines, $q, $gateway, $obs) {
+        $q = Tarifas::aplicar($q, $gateway);
+        return DB::tx(function () use ($user, $clinic, $lines, $q, $gateway, $obs, $extra) {
             foreach ($lines as $l) {
                 if ($l['estoque'] !== null) {
                     $ok = DB::run('UPDATE offers SET estoque = estoque - ? WHERE id = ? AND estoque >= ?',
@@ -124,7 +127,8 @@ final class Orders
             while (DB::value('SELECT COUNT(*) FROM orders WHERE codigo = ?', [$codigo]));
 
             $validade = max(array_map(fn($l) => (int)$l['validade_dias'], $lines)) ?: 60;
-            $id = DB::insert('orders', [
+            $id = DB::insert('orders', $extra + ['tarifa_clinica' => $q['tarifa_clinica'], 'formas' => $q['formas'],
+                'ambiente' => $gateway === 'demo' ? 'demo' : (PaymentGateway::sandbox() ? 'sandbox' : 'producao'),
                 'codigo' => $codigo, 'user_id' => $user['id'], 'clinic_id' => $clinic['id'], 'status' => 'aguardando_pagamento',
                 'subtotal' => $q['subtotal'], 'desconto' => $q['desconto'], 'total' => $q['total'],
                 'coupon_id' => $q['coupon']['id'] ?? null, 'cupom_custeado_por' => $q['coupon']['custeado_por'] ?? null,
@@ -132,8 +136,9 @@ final class Orders
                 'gateway' => $gateway, 'voucher' => '', 'observacao' => $obs ? mb_substr($obs, 0, 1000) : null,
                 'valido_ate' => date('Y-m-d H:i:s', strtotime("+$validade days")), 'created_at' => now(),
             ]);
-            foreach ($lines as $l) {
-                DB::insert('order_items', [
+            foreach ($lines as $k => $l) {
+                DB::insert('order_items', ['commission_pct' => $q['linhas'][$k]['pct'], 'commission_value' => $q['linhas'][$k]['valor'], 'comissao_origem' => mb_substr($q['linhas'][$k]['origem'], 0, 60),
+                    'category_id' => (int)($l['category_id'] ?? 0) ?: null, 'procedure_id' => (int)($l['procedure_id'] ?? 0) ?: null,
                     'order_id' => $id, 'offer_id' => $l['id'], 'titulo' => $l['titulo'], 'categoria' => $l['categoria'],
                     'quantidade' => $l['quantidade'], 'preco_unit' => $l['preco'], 'preco_cheio' => $l['preco_cheio'],
                     'total' => round((float)$l['preco'] * $l['quantidade'], 2),
@@ -176,6 +181,7 @@ final class Orders
                 DB::run('UPDATE offers SET vendidos = vendidos + ? WHERE id = ?', [$it['quantidade'], $it['offer_id']]);
             }
             Referrals::onOrderPaid($o);
+            Central::pedidoPago($o);
             if ($o['coupon_id']) DB::run('UPDATE coupons SET usos = usos + 1 WHERE id = ?', [$o['coupon_id']]);
             notify(null, (int)$o['clinic_id'], 'Novo pedido pago ' . $o['codigo'] . ' — ' . money($o['total']), 'painel/pedido/' . $o['id'], 'pedido');
             $cl = DB::one('SELECT c.email, u.email AS gestor FROM clinics c JOIN users u ON u.id = c.user_id WHERE c.id = ?', [$o['clinic_id']]);
@@ -198,6 +204,7 @@ final class Orders
         if (!in_array($o['status'], ['cancelado', 'expirado'], true)) { // nesses casos a vaga já tinha voltado
             self::releaseStock($orderId);
             Referrals::onOrderCanceled($orderId);
+            Central::pedidoCancelado($o);
         }
         notify((int)$o['user_id'], null, 'O pedido ' . $o['codigo'] . ' foi estornado.', 'pedido/' . $o['codigo'], 'pedido');
         notify(null, (int)$o['clinic_id'], 'Pedido ' . $o['codigo'] . ' estornado.', 'painel/pedido/' . $o['id'], 'pedido');
@@ -212,6 +219,7 @@ final class Orders
             'id = :id', ['id' => $orderId]);
         self::releaseStock($orderId);
         Referrals::onOrderCanceled($orderId);
+        Central::pedidoCancelado($o);
         self::voidCharge($o);
         return 'Expirado';
     }
@@ -337,6 +345,7 @@ final class Orders
         }
         self::releaseStock((int)$o['id']);
         Referrals::onOrderCanceled((int)$o['id']);
+        Central::pedidoCancelado($o);
         if ($o['status'] === 'aguardando_pagamento') self::voidCharge($o);
         $pendente = $o['status'] !== 'aguardando_pagamento' && !$estornado;
         notify((int)$o['user_id'], null, 'Pedido ' . $o['codigo'] . ' cancelado' . ($estornado ? ' e estornado' : ($pendente ? '. A Facilit Saúde vai devolver o valor pago' : '')) . '.', 'pedido/' . $o['codigo'], 'pedido');

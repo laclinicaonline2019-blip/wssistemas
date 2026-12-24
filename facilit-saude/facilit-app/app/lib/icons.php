@@ -5,6 +5,9 @@ declare(strict_types=1);
 function icon(string $name, string $class = 'ic'): string
 {
     static $p = [
+        'tooth'    => '<path d="M12 6c-2-2-7-2.500-7 2.500 0 4 1.500 5 2 12 .2 1.500 2 1.500 2.500 0L11 15h2l1.500 5.500c.5 1.500 2.300 1.500 2.500 0 .5-7 2-8 2-12 0-5-5-4.500-7-2.500z"/>',
+        'sparkle'  => '<path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6z"/><path d="M19 16v4M17 18h4"/>',
+        'filter'   => '<path d="M3 5h18l-7 8v6l-4 2v-8L3 5z"/>',
         'search'   => '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
         'pin'      => '<path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
         'bag'      => '<path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',

@@ -54,7 +54,7 @@ final class AsaasGateway extends PaymentGateway
         $desc = 'Facilit Saúde ' . $order['codigo'] . ' — ' . implode(', ', array_column($items, 'titulo'));
         $p = $this->call('POST', '/payments', [
             'customer'          => $this->customerId($customer),
-            'billingType'       => 'UNDEFINED', // paciente escolhe Pix, cartão ou boleto na fatura
+            'billingType'       => ($order['formas'] ?? '') === 'PIX' ? 'PIX' : 'UNDEFINED', // paciente escolhe Pix, cartão ou boleto na fatura
             'value'             => (float)$order['total'],
             'dueDate'           => date('Y-m-d', strtotime('+1 day')),
             'description'       => mb_substr($desc, 0, 500),
@@ -178,22 +178,60 @@ final class AsaasGateway extends PaymentGateway
             self::logEvent('asaas', 'token_invalido', null, null, $raw, 'Token do webhook inválido');
             json_out(['ok' => false], 401);
         }
-        $data = json_decode($raw, true) ?: [];
-        $event = $data['event'] ?? '';
-        $pay = $data['payment'] ?? [];
-        $order = $pay ? DB::one('SELECT * FROM orders WHERE gateway = ? AND (gateway_payment_id = ? OR codigo = ?)',
-            ['asaas', $pay['id'] ?? '', $pay['externalReference'] ?? '']) : null;
-        if (!$order) {
-            self::logEvent('asaas', $event, $pay['id'] ?? null, null, $raw, 'Pedido não encontrado');
-            json_out(['ok' => true]);
+        $data = json_decode($raw, true);
+        if (!is_array($data)) { self::logEvent('asaas', 'invalido', null, null, '', 'Conteúdo inválido'); json_out(['ok' => false], 400); }
+        $eid = is_string($data['id'] ?? null) && $data['id'] !== '' ? mb_substr($data['id'], 0, 80) : null;
+        $ev = null;
+        if ($eid) {
+            // Cada aviso do Asaas tem um número. O mesmo número só é tratado uma vez, mesmo que chegue repetido ao mesmo tempo
+            $ev = DB::one("SELECT * FROM payment_events WHERE gateway = 'asaas' AND evento_id = ?", [$eid]);
+            if ($ev && (int)$ev['processado']) json_out(['ok' => true, 'repetido' => true]);
+            if (!$ev) {
+                try {
+                    $ev = ['id' => self::logEvent('asaas', (string)($data['event'] ?? ''), $data['payment']['id'] ?? null, null, $raw, 'Recebido', $eid, 0)];
+                } catch (PDOException $e) {
+                    if ($e->getCode() === '23000') json_out(['ok' => true, 'repetido' => true]);
+                    throw $e;
+                }
+            }
         }
-        $res = match ($event) {
-            'PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED' => Orders::markPaid((int)$order['id'], $pay['billingType'] ?? null, $event),
-            'PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED' => Orders::markRefunded((int)$order['id'], $event),
-            'PAYMENT_OVERDUE', 'PAYMENT_DELETED' => Orders::expire((int)$order['id'], $event),
-            default => 'Evento ignorado',
-        };
-        self::logEvent('asaas', $event, $pay['id'] ?? null, (int)$order['id'], $raw, $res);
+        [$res, $orderId] = self::processar($data);
+        if ($ev) DB::update('payment_events', ['resultado' => mb_substr($res, 0, 255), 'order_id' => $orderId, 'processado' => 1], 'id = :id', ['id' => $ev['id']]);
+        else self::logEvent('asaas', (string)($data['event'] ?? ''), $data['payment']['id'] ?? null, $orderId, $raw, $res);
         json_out(['ok' => true]);
+    }
+
+    /**
+     * Aplica um aviso. Pode rodar de novo sem efeito dobrado: cada mudança do pedido confere a situação atual,
+     * então avisos repetidos, atrasados ou fora de ordem não desfazem o que já aconteceu.
+     * @return array{0:string,1:?int}
+     */
+    public static function processar(array $data): array
+    {
+        $event = (string)($data['event'] ?? '');
+        $pay = is_array($data['payment'] ?? null) ? $data['payment'] : [];
+        $id = (string)($pay['id'] ?? ''); $ref = (string)($pay['externalReference'] ?? '');
+        $o = $id !== '' ? DB::one("SELECT * FROM orders WHERE gateway = 'asaas' AND gateway_payment_id = ?", [$id]) : null;
+        $o ??= $ref !== '' ? DB::one("SELECT * FROM orders WHERE gateway = 'asaas' AND codigo = ?", [$ref]) : null;
+        if (!$o) return ['Pedido não encontrado', null];
+        $oid = (int)$o['id'];
+        $outra = $o['gateway_payment_id'] && $id !== '' && $o['gateway_payment_id'] !== $id;
+        if (in_array($event, ['PAYMENT_RECEIVED', 'PAYMENT_CONFIRMED'], true)) {
+            if (isset($pay['value']) && abs((float)$pay['value'] - (float)$o['total']) >= 0.005) return ['Valor diferente do pedido (' . money($pay['value']) . '): confira na conciliação', $oid];
+            if ($outra && $o['paid_at']) {
+                Auth::avisarAdmins('Pagamento em dobro no pedido ' . $o['codigo'] . '. Confira na conciliação e devolva o repetido.', 'admin/conciliacao', 'pagamento');
+                return ['Pagamento repetido em outra cobrança: devolver', $oid];
+            }
+            $r = Orders::markPaid($oid, $pay['billingType'] ?? null, $event);
+            if ($outra && $r === 'Pago') DB::update('orders', ['gateway_payment_id' => $id], 'id = :id', ['id' => $oid]);
+            return [$r, $oid];
+        }
+        // Estorno, vencimento ou exclusão de outra cobrança do mesmo pedido não mexem na que está valendo
+        if ($outra && in_array($event, ['PAYMENT_REFUNDED', 'PAYMENT_OVERDUE', 'PAYMENT_DELETED', 'PAYMENT_CHARGEBACK_REQUESTED'], true)) return ['Aviso de outra cobrança deste pedido: ignorado', $oid];
+        return [match ($event) {
+            'PAYMENT_REFUNDED', 'PAYMENT_CHARGEBACK_REQUESTED' => Orders::markRefunded($oid, $event),
+            'PAYMENT_OVERDUE', 'PAYMENT_DELETED' => Orders::expire($oid, $event),
+            default => 'Evento ignorado',
+        }, $oid];
     }
 }

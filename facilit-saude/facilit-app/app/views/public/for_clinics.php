@@ -1,7 +1,7 @@
 <section class="faixa" style="padding-bottom:100px">
   <div class="wrap">
     <h1>Mais pacientes para a sua clínica, sem mensalidade</h1>
-    <p class="sub">Publique consultas, exames e pacotes com o seu preço. Quando o paciente paga, a sua parte vai direto para a sua conta e a comissão da Facilit Saúde é separada na mesma hora.</p>
+    <p class="sub">Publique consultas, exames e pacotes com o seu preço. Quando o paciente paga, a sua parte vai direto para a sua conta.</p>
     <a class="btn btn-verde btn-lg" href="<?= url('associar-clinica') ?>">Associar minha clínica</a>
   </div>
   <svg class="arco" viewBox="0 0 1200 110" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0 C 300 120, 900 120, 1200 0 L1200 110 L0 110 Z" fill="currentColor"/></svg>
@@ -17,12 +17,12 @@
     </div>
   </section>
 
-  <section class="banda-clinica">
+  <section class="banda-clinica banda-uma">
     <div>
       <h2>Você só paga quando vende</h2>
-      <p>Comissão padrão de <?= pct($comissao) ?> sobre cada venda, já descontada no split. Sem taxa de adesão, sem mensalidade. As tarifas do meio de pagamento seguem o contrato do gateway que você escolher.</p>
+      <p>Sem taxa de adesão e sem mensalidade. As condições comerciais são apresentadas em particular pela nossa equipe, antes de a sua clínica entrar no ar, e ficam sempre visíveis no seu painel.</p>
+      <?php if (setting('contato_whatsapp')): ?><a class="btn btn-linha" style="background:#fff" target="_blank" rel="noopener" href="<?= e(wa_link(setting('contato_whatsapp'), 'Olá! Tenho uma clínica e quero conhecer as condições para ser parceiro da Facilit Saúde.')) ?>"><?= icon('whatsapp') ?>Conhecer as condições</a><?php endif; ?>
     </div>
-    <div><div class="num"><?= pct($comissao) ?></div><p>por venda confirmada</p></div>
   </section>
 
   <section class="secao">

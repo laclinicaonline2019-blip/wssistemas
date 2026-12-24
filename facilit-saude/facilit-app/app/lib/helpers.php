@@ -401,3 +401,18 @@ function strftime_br(?int $ts = null): string
     $d = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
     return $d[(int)date('w', $ts)] . ', ' . date('j', $ts) . ' de ' . $m[(int)date('n', $ts) - 1];
 }
+
+/** Imagem da categoria: a enviada pelo administrador ou a ilustração que vem com o sistema. */
+function cat_img(array $c): ?string
+{
+    if (!empty($c['imagem'])) return upload_url($c['imagem']);
+    $f = 'img/categorias/' . preg_replace('/[^a-z0-9-]/', '', (string)($c['slug'] ?? '')) . '.svg';
+    return is_file(PUBLIC_DIR . '/assets/' . $f) ? asset($f) : null;
+}
+
+/** Imagem da oferta: a do procedimento; sem ela, a da categoria. */
+function oferta_img(array $o): ?string
+{
+    if (!empty($o['proc_imagem'])) return upload_url($o['proc_imagem']);
+    return cat_img(['imagem' => $o['categoria_imagem'] ?? null, 'slug' => $o['categoria_slug'] ?? '']);
+}

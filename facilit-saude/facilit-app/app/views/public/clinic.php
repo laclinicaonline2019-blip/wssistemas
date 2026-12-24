@@ -21,8 +21,10 @@
   </div>
   <?php endif; ?>
 
-  <div class="oferta-pag" style="grid-template-columns:1fr 320px">
+  <div class="oferta-pag lado-320">
     <div>
+      <?php if ($campanhas): ?><h2>Campanhas</h2><div class="camp-lista" data-camp-lista data-vistas="<?= url('campanhas/vistas') ?>" data-csrf="<?= e(csrf_token()) ?>" data-proximo="<?= count($campanhas) ?>" data-total="<?= count($campanhas) ?>"><?php foreach ($campanhas as $k) partial('campaign_card', ['k' => $k]); ?></div><?php endif; ?>
+      <h2 style="margin-top:20px">Procedimentos, promoções e pacotes</h2>
       <div class="abas">
         <a class="aba<?= $catSel === '' ? ' ativo' : '' ?>" href="<?= url('clinica/' . $c['slug']) ?>">Tudo</a>
         <?php foreach ($catsDaClinica as $k): ?><a class="aba<?= $catSel === $k['slug'] ? ' ativo' : '' ?>" href="<?= url('clinica/' . $c['slug'], ['categoria' => $k['slug']]) ?>"><?= e($k['nome']) ?></a><?php endforeach; ?>
@@ -49,6 +51,7 @@
         <?php if ($c['descricao']): ?><p><?= e($c['descricao']) ?></p><?php endif; ?>
         <div class="info-linhas">
           <div class="info-linha"><?= icon('pin') ?><span><?= e($c['endereco'] . ', ' . $c['numero'] . ($c['complemento'] ? ' — ' . $c['complemento'] : '')) ?><br><?= e($c['bairro'] . ', ' . $c['cidade'] . '/' . $c['uf']) ?><?= $c['cep'] ? '<br>CEP ' . e($c['cep']) : '' ?></span></div>
+          <?php if ($h = json_decode((string)$c['horarios'], true)): ?><div class="info-linha"><?= icon('clock') ?><div><?php if ($aberta !== null): ?><span class="st <?= $aberta ? 'st-ok' : 'st-muted' ?>"><?= $aberta ? 'Aberta agora' : 'Fechada agora' ?></span><?php endif; ?><dl class="horas"><?php foreach (Geo::DIAS as $d => $n): ?><dt><?= $n ?></dt><dd><?= isset($h[$d]) ? e($h[$d][0] . ' às ' . $h[$d][1]) : 'fechada' ?></dd><?php endforeach; ?></dl></div></div><?php endif; ?>
           <?php if ($c['horario']): ?><div class="info-linha"><?= icon('clock') ?><span style="white-space:pre-line"><?= e($c['horario']) ?></span></div><?php endif; ?>
           <?php if ($c['responsavel_tecnico']): ?><div class="info-linha"><?= icon('shield') ?><span>Responsável técnico: <?= e($c['responsavel_tecnico']) ?> <?= e($c['registro_conselho']) ?></span></div><?php endif; ?>
           <div class="info-linha"><?= icon('building') ?><span class="small muted">CNPJ <?= e($c['cnpj']) ?></span></div>
@@ -56,8 +59,9 @@
         <a class="btn btn-verde btn-bloco" style="margin-top:14px" href="<?= url('pedir-orcamento', ['clinica' => $c['slug']]) ?>"><?= icon('chat') ?>Pedir orçamento</a>
         <a class="btn btn-linha btn-bloco btn-sm" style="margin-top:8px" href="<?= e(Contatos::facilit('Olá! Tenho uma dúvida sobre a clínica ' . $c['nome'] . '.')) ?>"><?= icon('chat') ?>Falar com o Facilit Saúde</a>
         <p class="small muted" style="margin:10px 0">Telefone e WhatsApp da clínica aparecem no seu pedido depois do pagamento. <a href="<?= url('ajuda', ['tipo' => 'reclamacao', 'clinica' => $c['slug']]) ?>">Reclamação ou segurança do paciente</a></p>
-        <a class="btn btn-linha btn-bloco btn-sm" style="margin-top:8px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=<?= rawurlencode($c['endereco'] . ', ' . $c['numero'] . ', ' . $c['bairro'] . ', ' . $c['cidade']) ?>"><?= icon('pin') ?>Ver no mapa</a>
+        <a class="btn btn-linha btn-bloco btn-sm" style="margin-top:8px" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&amp;query=<?= $c['lat'] !== null ? rawurlencode($c['lat'] . ',' . $c['lng']) : rawurlencode($c['endereco'] . ', ' . $c['numero'] . ', ' . $c['bairro'] . ', ' . $c['cidade']) ?>"><?= icon('pin') ?>Ver no mapa</a>
       </div>
+      <?php if ($unidades): ?><div class="caixa"><h3>Outras unidades</h3><?php foreach ($unidades as $x): ?><p style="margin:0 0 8px"><a href="<?= url('clinica/' . $x['slug']) ?>"><strong><?= e($x['nome']) ?></strong></a><br><span class="small muted"><?= e($x['bairro'] . ', ' . $x['cidade']) ?></span></p><?php endforeach; ?></div><?php endif; ?>
       <?php if ($servicos): ?>
       <div class="caixa"><h3>Serviços</h3>
         <div class="chips" style="margin:0"><?php foreach ($servicos as $s): ?><a class="chip" href="<?= url('clinica/' . $c['slug'], ['categoria' => $s['slug']]) ?>"><?= e($s['nome']) ?></a><?php endforeach; ?></div>

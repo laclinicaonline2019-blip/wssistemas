@@ -29,7 +29,7 @@
         const r = await fetch('https://viacep.com.br/ws/' + cep + '/json/');
         const d = await r.json();
         if (d.erro) return;
-        const set = (id, v) => { const f = document.getElementById(id); if (f && !f.value) f.value = v || ''; };
+        const set = (id, v) => { const f = el.form && el.form.elements[id]; if (f && !f.value) f.value = v || ''; };
         set('endereco', d.logradouro); set('bairro', d.bairro); set('cidade', d.localidade); set('uf', d.uf);
       } catch (e) { /* sem internet: segue manual */ }
     });
@@ -53,6 +53,7 @@
 
   // Confirmações
   $$('form[data-confirm]').forEach(f => f.addEventListener('submit', e => { if (!confirm(f.dataset.confirm)) e.preventDefault(); }));
+  $$('button[data-confirm]').forEach(b => b.addEventListener('click', e => { if (!confirm(b.dataset.confirm)) e.preventDefault(); }));
 
   // Aguardando pagamento: consulta o status e recarrega quando aprovar
   const pend = $('[data-poll-status]');
@@ -226,4 +227,78 @@
     [cheio, preco, cat].forEach(el => el && el.addEventListener('input', calc));
     calc();
   }
+
+  // Pesquisa em cascata: categoria, procedimento, estado, cidade e bairro mostram só o que existe
+  $$('[data-dependentes]').forEach(f => {
+    const ordem = ['categoria', 'procedimento', 'uf', 'cidade', 'bairro'];
+    const sel = {}; ordem.forEach(k => { sel[k] = $('[data-dep="' + k + '"]', f); });
+    const chaves = { procedimento: 'procedimentos', uf: 'ufs', cidade: 'cidades', bairro: 'bairros' };
+    let vez = 0;
+    ordem.forEach((k, i) => sel[k] && sel[k].addEventListener('change', async () => {
+      ordem.slice(i + 1).forEach(x => { if (sel[x] && !(k === 'categoria' && ['uf', 'cidade', 'bairro'].includes(x)) && !(k === 'procedimento')) sel[x].value = ''; });
+      const u = new URL(f.dataset.dependentes, location.href), n = ++vez;
+      ordem.forEach(x => sel[x] && sel[x].value && u.searchParams.set(x, sel[x].value));
+      try {
+        const d = await (await fetch(u, { headers: { 'Accept': 'application/json' } })).json();
+        if (n !== vez) return;
+        Object.keys(chaves).forEach(x => {
+          const s = sel[x]; if (!s || x === k) return;
+          const at = s.value, vazio = s.options[0].cloneNode(true);
+          s.replaceChildren(vazio);
+          (d[chaves[x]] || []).forEach(o => s.add(typeof o === 'string' ? new Option(o, o) : new Option(o.nome, o.slug)));
+          s.value = at; if (s.selectedIndex < 0) s.value = '';
+        });
+      } catch (e) { /* o servidor filtra do mesmo jeito ao enviar */ }
+    }));
+  });
+
+  // Localização: só com o toque da pessoa e a permissão do navegador
+  $$('[data-geo]').forEach(b => b.addEventListener('click', () => {
+    const f = b.form, av = $('[data-geo-aviso]', f), diz = t => { av.textContent = t; };
+    if (!navigator.geolocation) { diz('Este navegador não informa a localização. Use o CEP.'); return; }
+    diz('Procurando...');
+    navigator.geolocation.getCurrentPosition(p => {
+      const poe = (n, v) => { let i = f.elements[n]; if (!i) { i = document.createElement('input'); i.type = 'hidden'; i.name = n; f.append(i); } i.value = v; };
+      poe('lat', p.coords.latitude.toFixed(3)); poe('lng', p.coords.longitude.toFixed(3));
+      f.elements.cep.value = ''; if (!f.elements.raio.value) f.elements.raio.value = '10';
+      f.submit();
+    }, () => diz('Sem permissão para usar a localização. Digite o CEP.'), { timeout: 10000, maximumAge: 300000 });
+  }));
+
+  // Lista de cidades do estado (IBGE); sem internet, a pessoa digita
+  $$('[data-ibge]').forEach(s => {
+    const lista = document.getElementById('lista-cidades'), campo = s.form.elements[s.dataset.ibge];
+    if (!lista) return;
+    const carrega = async () => {
+      lista.replaceChildren();
+      if (!s.value) return;
+      try { (await (await fetch('https://servicodados.ibge.gov.br/api/v1/localidades/estados/' + s.value + '/municipios')).json()).forEach(m => { const o = document.createElement('option'); o.value = m.nome; lista.append(o); }); } catch (e) {}
+    };
+    s.addEventListener('change', carrega);
+    campo.addEventListener('focus', () => { if (!lista.children.length) carrega(); }, { once: true });
+  });
+
+  // Banners rotativos, com pausa
+  $$('[data-banners]').forEach(b => {
+    const l = $$('.banner', b), pts = $$('[data-b-ir]', b), pausa = $('[data-b-pausa]', b);
+    if (l.length < 2) return;
+    let i = 0, parado = window.matchMedia('(prefers-reduced-motion: reduce)').matches, sobre = false;
+    const vai = n => { i = (n + l.length) % l.length; l.forEach((x, k) => { x.hidden = k !== i; }); pts.forEach((x, k) => k === i ? x.setAttribute('aria-current', 'true') : x.removeAttribute('aria-current')); };
+    const rot = () => { pausa.textContent = parado ? '\u25B6' : '\u275A\u275A'; pausa.setAttribute('aria-pressed', parado); pausa.setAttribute('aria-label', parado ? 'Ligar a troca automática' : 'Pausar os avisos'); };
+    pts.forEach((x, k) => x.addEventListener('click', () => { vai(k); parado = true; rot(); }));
+    pausa.addEventListener('click', () => { parado = !parado; rot(); });
+    ['mouseenter', 'focusin'].forEach(e => b.addEventListener(e, () => { sobre = true; }));
+    ['mouseleave', 'focusout'].forEach(e => b.addEventListener(e, () => { sobre = false; }));
+    setInterval(() => { if (!parado && !sobre && !document.hidden) vai(i + 1); }, 6000);
+    rot();
+  });
+
+  // Campos que dependem de uma escolha
+  const tipos = $$('[data-tipo-oferta]');
+  if (tipos.length) {
+    const upd = () => { const v = tipos.find(t => t.checked).value; $$('[data-so]').forEach(x => { x.hidden = !x.dataset.so.split(' ').includes(v); }); const s = $('#sessoes'); if (v === 'sessoes' && +s.value < 2) s.value = 10; if (v !== 'sessoes') s.value = 1; };
+    tipos.forEach(t => t.addEventListener('change', upd)); upd();
+  }
+  $$('[data-regra-tipo]').forEach(s => { const upd = () => $$('[data-regra-de]').forEach(x => { x.hidden = x.dataset.regraDe !== s.value; }); s.addEventListener('change', upd); upd(); });
+  $$('[data-matriz]').forEach(s => { const upd = () => { $$('[data-so-filial]').forEach(x => { x.hidden = !s.value; }); $$('[data-so-matriz]').forEach(x => { x.hidden = !!s.value; }); }; s.addEventListener('change', upd); upd(); });
 })();

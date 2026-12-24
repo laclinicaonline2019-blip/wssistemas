@@ -67,7 +67,7 @@ final class Security
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data: https:",
-            "connect-src 'self' https://viacep.com.br",
+            "connect-src 'self' https://viacep.com.br https://servicodados.ibge.gov.br",
             "form-action 'self' https://*.mercadopago.com.br https://*.mercadopago.com https://*.asaas.com",
             "frame-ancestors 'none'",
             "base-uri 'self'",
@@ -240,6 +240,35 @@ final class Security
             if (hash_equals(self::totpCode($secret, time() + $w * 30), $code)) return true;
         }
         return false;
+    }
+
+    /** Cada código do aplicativo entra uma vez só, mesmo dentro do minuto em que ainda valeria. */
+    public static function totpUnico(array $u, string $secret, string $code): bool
+    {
+        $code = preg_replace('/\D/', '', $code);
+        return self::totpVerify($secret, $code) && self::hit('totp', 1, 120, 120, 'u' . $u['id'] . ':' . hash('sha256', $code));
+    }
+
+    /** Códigos de reserva para quem perdeu o celular. Guardados embaralhados; cada um vale uma vez. */
+    public static function reservaCriar(int $userId): array
+    {
+        $c = [];
+        for ($i = 0; $i < 8; $i++) $c[] = random_code(4, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789') . '-' . random_code(4, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789');
+        DB::update('users', ['totp_reserva' => json_encode(array_map(fn($x) => hash_hmac('sha256', $x, (string)config('app_key')), $c))], 'id = :id', ['id' => $userId]);
+        return $c;
+    }
+
+    public static function reservaUsar(array $u, string $code): bool
+    {
+        $l = json_decode((string)$u['totp_reserva'], true) ?: [];
+        $h = hash_hmac('sha256', strtoupper(trim($code)), (string)config('app_key'));
+        $r = array_values(array_filter($l, fn($x) => !hash_equals($x, $h)));
+        if (count($r) === count($l)) return false;
+        // A troca só vale se ninguém usou o mesmo código no mesmo instante
+        if (!DB::run('UPDATE users SET totp_reserva = ? WHERE id = ? AND totp_reserva = ?', [json_encode($r), $u['id'], $u['totp_reserva']])->rowCount()) return false;
+        self::audit('2fa.codigo_reserva', 'user', (int)$u['id'], ['restam' => count($r)]);
+        flash('warn', 'Você usou um código de reserva. Restam ' . count($r) . '.');
+        return true;
     }
 
     public static function totpUri(string $secret, string $email): string

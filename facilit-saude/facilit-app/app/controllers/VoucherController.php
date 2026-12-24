@@ -14,6 +14,7 @@ final class VoucherController
             abort(404, 'Este QR Code não é de um voucher válido da Facilit Saúde.');
         }
         $u = Auth::requireLogin();
+        if ($u['role'] === 'clinica' && in_array((int)$v['clinic_id'], array_map('intval', array_column(Auth::unidades(), 'id')), true)) Auth::trocarUnidade((int)$v['clinic_id']);
         if ($u['role'] === 'clinica') redirect('painel/voucher/' . $v['codigo'] . '?via=qr');
         if ((int)$u['id'] === (int)$v['user_id']) redirect('pedido/' . $v['pedido']);
         if ($u['role'] === 'admin') redirect('admin/pedidos/' . $v['order_id']);

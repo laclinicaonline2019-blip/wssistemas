@@ -36,6 +36,12 @@ final class Conciliacao
         });
     }
 
+    /** A chave do Asaas em uso só enxerga um ambiente. Pedidos de teste e de produção nunca se misturam. */
+    public static function ambiente(): string
+    {
+        return PaymentGateway::sandbox() ? 'sandbox' : 'producao';
+    }
+
     /** @return array{pedidos:int, faltam:int} */
     public static function run(string $de, string $ate): array
     {
@@ -45,7 +51,7 @@ final class Conciliacao
             @set_time_limit(180);
             $gw = new AsaasGateway();
             $pedidos = DB::all("SELECT o.*, c.asaas_wallet_id FROM orders o JOIN clinics c ON c.id = o.clinic_id
-                WHERE o.gateway = 'asaas' AND o.created_at BETWEEN ? AND ? ORDER BY o.id", ["$de 00:00:00", "$ate 23:59:59"]);
+                WHERE o.gateway = 'asaas' AND COALESCE(o.ambiente, ?) = ? AND o.created_at BETWEEN ? AND ? ORDER BY o.id", [self::ambiente(), self::ambiente(), "$de 00:00:00", "$ate 23:59:59"]);
             // A cobrança pode ter sido criada depois do pedido, numa nova tentativa
             [$lista, $completa] = $gw->listPayments($de, date('Y-m-d', strtotime($ate . ' +3 days')));
             $porId = $porRef = [];
@@ -69,7 +75,7 @@ final class Conciliacao
                 if (!preg_match('/^FS\d{11}$/', (string)$ref) || DB::value('SELECT COUNT(*) FROM orders WHERE codigo = ?', [$ref])) continue;
                 foreach ($ps as $p) {
                     if (!in_array($p['status'], self::PAGO, true)) continue;
-                    self::save(null, $p, ['divergente', 'Pagamento no Asaas sem pedido no sistema.', null]);
+                    self::save(null, $p, ['divergente', self::ambiente() === 'sandbox' ? 'Pagamento de teste no Asaas sem pedido aqui. Costuma ser de outra instalação que usou a mesma conta de testes.' : 'Pagamento no Asaas sem pedido no sistema.', null]);
                     break;
                 }
             }
@@ -171,10 +177,10 @@ final class Conciliacao
         $d = ['order_id' => $o['id'] ?? null, 'payment_id' => $p['id'] ?? ($o['gateway_payment_id'] ?? null), 'data' => substr((string)($o['created_at'] ?? $p['dateCreated']), 0, 10),
             'situacao' => $sit, 'detalhe' => mb_substr($det, 0, 255), 'acao' => $acao, 'status_asaas' => $p['status'] ?? null, 'forma' => $p['billingType'] ?? null,
             'valor' => $pago ? $p['value'] : 0, 'repasse' => $rep, 'tarifa' => $pago ? $taxa : $perdida,
-            'liquido' => $pago ? round((float)$p['value'] - $taxa - $rep, 2) : -$perdida, 'conferido_em' => now()];
-        $a = DB::one('SELECT id, detalhe FROM reconciliations WHERE codigo = ?', [$codigo]);
+            'liquido' => $pago ? round((float)$p['value'] - $taxa - $rep, 2) : -$perdida, 'conferido_em' => now(), 'ambiente' => $o['ambiente'] ?? self::ambiente()];
+        $a = DB::one('SELECT id, detalhe, motivo_visto FROM reconciliations WHERE codigo = ?', [$codigo]);
         if (!$a) DB::insert('reconciliations', $d + ['codigo' => $codigo]);
-        else DB::update('reconciliations', $d + ($a['detalhe'] !== $d['detalhe'] ? ['visto_em' => null] : []), 'id = :id', ['id' => $a['id']]);
+        else DB::update('reconciliations', $d + ($a['detalhe'] !== $d['detalhe'] && $a['motivo_visto'] === null ? ['visto_em' => null] : []), 'id = :id', ['id' => $a['id']]);
     }
 
     /** Corrige um pedido, sempre depois de consultar o Asaas de novo. */
@@ -210,6 +216,14 @@ final class Conciliacao
 
     public static function abertas(): int
     {
-        return (int)DB::value("SELECT COUNT(*) FROM reconciliations WHERE situacao = 'divergente' AND visto_em IS NULL");
+        return (int)DB::value("SELECT COUNT(*) FROM reconciliations WHERE situacao = 'divergente' AND visto_em IS NULL AND COALESCE(ambiente, ?) = ?", [self::ambiente(), self::ambiente()]);
+    }
+
+    /** Marca em lote os pagamentos sem pedido (ex.: testes de outra instalação). Nada é apagado: ficam na lista com o motivo. */
+    public static function marcarSemPedido(string $mes, string $motivo): int
+    {
+        if (mb_strlen(trim($motivo)) < 5) throw new RuntimeException('Escreva o motivo. Ex.: testes feitos em outra instalação.');
+        return DB::run("UPDATE reconciliations SET visto_em = ?, motivo_visto = ? WHERE order_id IS NULL AND visto_em IS NULL AND situacao = 'divergente' AND COALESCE(ambiente, ?) = ? AND data BETWEEN ? AND ?",
+            [now(), mb_substr(trim($motivo), 0, 190), self::ambiente(), self::ambiente(), $mes . '-01', date('Y-m-t', strtotime($mes . '-01'))])->rowCount();
     }
 }

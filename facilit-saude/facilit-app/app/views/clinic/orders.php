@@ -42,7 +42,7 @@ $card = function (array $o, bool $novo = false) { ?>
     <tr><td><a href="<?= url('painel/pedido/' . $o['id']) ?>"><?= e($o['codigo']) ?></a><br><span class="small muted"><?= date_br($o['created_at']) ?></span></td>
       <td><?= e($o['paciente']) ?></td><td class="small"><?= e($o['itens']) ?></td>
       <td><span class="st st-<?= order_status_tone($o['status']) ?>"><?= e(order_status_label($o['status'])) ?></span></td>
-      <td class="num"><?= money($o['total']) ?></td><td class="num"><?= in_array($o['status'], ['realizado'], true) ? money($o['clinic_value']) : '—' ?></td></tr>
+      <td class="num"><?= money($o['total']) ?></td><td class="num"><?= $o['status'] === 'realizado' && Auth::pode('financeiro') ? money($o['clinic_value']) : '—' ?></td></tr>
   <?php endforeach; ?>
   <?php if (!$hist): ?><tr><td colspan="6" class="vazio">Sem pedidos finalizados ainda.</td></tr><?php endif; ?>
   </tbody></table></div>

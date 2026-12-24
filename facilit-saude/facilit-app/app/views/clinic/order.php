@@ -5,7 +5,7 @@
   <span class="st st-<?= order_status_tone($o['status']) ?>" style="font-size:.95rem"><?= e(order_status_label($o['status'])) ?></span>
 </div>
 
-<div class="sacola-layout" style="padding:0;grid-template-columns:1fr 340px">
+<div class="sacola-layout" style="padding:0">
   <div>
     <?php if ($o['status'] === 'pago'): ?>
     <form class="caixa" method="post" action="<?= url('painel/pedido/' . $o['id'] . '/aceitar') ?>" style="border-color:var(--verde)">
@@ -44,8 +44,8 @@
       <?php if ($o['desconto'] > 0): ?><div class="resumo-linha"><span>Cupom (<?= $o['cupom_custeado_por'] === 'plataforma' ? 'pago pela plataforma' : 'pago pela clínica' ?>)</span><span>− <?= money($o['desconto']) ?></span></div><?php endif; ?>
       <div class="resumo-total"><span><?= $o['paid_at'] ? 'Total pago' : 'Total' ?></span><span><?= money($o['total']) ?></span></div>
       <dl class="dl" style="margin-top:10px">
-        <dt>Comissão Facilit (<?= pct($o['commission_pct']) ?>)</dt><dd><?= money($o['commission_value']) ?></dd>
-        <dt>Valor da clínica (split)</dt><dd style="color:var(--verde-esc)"><?= money($o['clinic_value']) ?></dd>
+        <?php if (Auth::pode('financeiro')): ?><dt>Comissão Facilit (<?= pct($o['commission_pct']) ?>)</dt><dd><?= money($o['commission_value']) ?></dd>
+        <dt>Valor da clínica (split)</dt><dd style="color:var(--verde-esc)"><?= money($o['clinic_value']) ?></dd><?php endif; ?>
         <dt>Recebimento</dt><dd><?= e(gateway_label($o['gateway'])) ?><?= $o['forma_pagamento'] ? ' — ' . e($o['forma_pagamento']) : '' ?></dd>
       </dl>
       <?php if ($o['observacao']): ?><div class="flash flash-info" style="margin-bottom:0"><strong>Recado do paciente:</strong>&nbsp;<?= e($o['paid_at'] ? $o['observacao'] : Contatos::limpar($o['observacao'])) ?></div><?php endif; ?>

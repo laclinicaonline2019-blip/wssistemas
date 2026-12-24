@@ -230,7 +230,7 @@ final class ClubController
         $agora = now();
         $v = DB::one("SELECT COUNT(*) AS emitidos, SUM(CASE WHEN status = 'utilizado' THEN 1 ELSE 0 END) AS utilizados, SUM(CASE WHEN status = 'ativo' AND valido_ate >= ? THEN 1 ELSE 0 END) AS pendentes,
             SUM(CASE WHEN status = 'ativo' AND valido_ate < ? THEN 1 ELSE 0 END) AS vencidos, SUM(CASE WHEN status IN ('cancelado','estornado') THEN 1 ELSE 0 END) AS cancelados FROM vouchers WHERE created_at BETWEEN ? AND ?", [$agora, $agora, ...$p]);
-        view('admin/indicators', ['de' => $de, 'ate' => $ate, 'camp' => $camp, 'v' => $v,
+        view('admin/indicators', ['procura' => Indicadores::procura($de, $ate), 'porCidade' => Indicadores::clientesPorCidade($de, $ate), 'atend' => Indicadores::atendentes($de, $ate), 'quadro' => Indicadores::visaoGeral($de, $ate), 'de' => $de, 'ate' => $ate, 'camp' => $camp, 'v' => $v,
             'noAr' => count(array_filter(DB::all("SELECT status, inicio, fim FROM campaigns WHERE status = 'aprovada'"), fn($k) => Campanhas::situacao($k) === 'no_ar')),
             'porClinica' => DB::all('SELECT c.nome, COUNT(k.id) AS n FROM campaigns k JOIN clinics c ON c.id = k.clinic_id WHERE k.dia BETWEEN ? AND ? GROUP BY c.id, c.nome ORDER BY n DESC', [$de, $ate]),
             'aval' => DB::one('SELECT COUNT(*) AS n, AVG(nota) AS nota, AVG(nota_facilit) AS facilit FROM reviews WHERE created_at BETWEEN ? AND ?', $p),

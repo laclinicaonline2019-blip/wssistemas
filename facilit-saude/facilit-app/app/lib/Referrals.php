@@ -40,12 +40,12 @@ final class Referrals
         FROM referrals r JOIN contacts ct ON ct.id = r.contact_id
         LEFT JOIN clinics c ON c.id = r.clinic_id LEFT JOIN categories ca ON ca.id = r.category_id';
 
-    public static function create(int $contactId, string $servico, ?int $categoryId = null, string $detalhes = ''): array
+    public static function create(int $contactId, string $servico, ?int $categoryId = null, string $detalhes = '', ?int $quoteId = null): array
     {
         $servico = mb_substr(trim($servico), 0, 190);
         if ($servico === '') throw new RuntimeException('Informe qual consulta ou exame o cliente procura.');
         if ($categoryId && !DB::value('SELECT COUNT(*) FROM categories WHERE id = ?', [$categoryId])) $categoryId = null;
-        return self::insert(['grupo' => bin2hex(random_bytes(20)), 'contact_id' => $contactId, 'category_id' => $categoryId ?: null,
+        return self::insert(['quote_id' => $quoteId, 'grupo' => bin2hex(random_bytes(20)), 'contact_id' => $contactId, 'category_id' => $categoryId ?: null,
             'servico' => $servico, 'detalhes' => mb_substr(trim($detalhes), 0, 1000) ?: null]);
     }
 
@@ -72,7 +72,7 @@ final class Referrals
             if (DB::value("SELECT COUNT(*) FROM referrals WHERE grupo = ? AND status IN ('aceito','atendido')", [$r['grupo']])) { $avisos[] = 'O cliente já fechou com uma clínica.'; break; }
             $ok = DB::run("UPDATE referrals SET clinic_id = ?, status = 'enviado', sent_at = ? WHERE id = ? AND status = 'novo' AND clinic_id IS NULL",
                 [$cid, now(), $r['id']])->rowCount();
-            $alvo = $ok ? self::find((int)$r['id']) : self::insert(['grupo' => $r['grupo'], 'contact_id' => $r['contact_id'], 'category_id' => $r['category_id'],
+            $alvo = $ok ? self::find((int)$r['id']) : self::insert(['quote_id' => $r['quote_id'], 'grupo' => $r['grupo'], 'contact_id' => $r['contact_id'], 'category_id' => $r['category_id'],
                 'servico' => $r['servico'], 'detalhes' => $r['detalhes'], 'clinic_id' => $cid, 'status' => 'enviado', 'sent_at' => now()]);
             notify(null, $cid, 'Novo pedido de orçamento ' . $alvo['codigo'] . ': ' . mb_substr($alvo['servico'], 0, 120), 'painel/orcamentos/' . $alvo['id'], 'orcamento');
             WhatsApp::quoteRequest($alvo);
@@ -90,6 +90,7 @@ final class Referrals
         $ok = DB::run("UPDATE referrals SET status = 'respondido', valor = ?, valido_ate = ?, resposta = ?, respondido_via = ?, answered_at = ? WHERE id = ? AND status IN ('enviado','respondido')",
             [$valor, date('Y-m-d', $t), mb_substr(trim($resposta), 0, 1000) ?: null, $via, now(), $r['id']])->rowCount();
         if (!$ok && !in_array(self::find((int)$r['id'])['status'], ['respondido'], true)) throw new RuntimeException('Este orçamento não pode mais ser alterado.');
+        if ($r['quote_id']) { Central::proposta($r, $valor); return; } // orçamento da Central: quem fala com o cliente é a equipe
         self::notifyClient($r, $r['clinica'] . ' respondeu seu orçamento de ' . mb_substr($r['servico'], 0, 100) . ': ' . money($valor));
         WhatsApp::quoteAnswered(self::find((int)$r['id']));
     }
@@ -129,8 +130,7 @@ final class Referrals
 
     private static function pct(array $r, array $clinic): float
     {
-        $cat = $r['category_id'] ? DB::value('SELECT commission_pct FROM categories WHERE id = ?', [$r['category_id']]) : null;
-        return Orders::commissionPct($clinic, $cat !== null ? (float)$cat : null);
+        return Commission::pct($clinic, $r['category_id'] ? (int)$r['category_id'] : null);
     }
 
     /** Pagamento pelo site: gera um pedido normal da plataforma (cobrança com split). */
@@ -140,7 +140,7 @@ final class Referrals
         $gw = $c && $c['status'] === 'ativa' ? PaymentGateway::resolveForClinic($c) : null;
         if (!$gw) throw new RuntimeException('Esta clínica não está recebendo pelo site. Escolha pagar na clínica.');
         $linha = ['id' => 0, 'estoque' => null, 'quantidade' => 1, 'titulo' => $r['servico'], 'categoria' => $r['categoria'], 'preco' => $r['valor'],
-            'preco_cheio' => $r['valor'], 'validade_dias' => 60, 'cat_commission' => $r['category_id'] ? DB::value('SELECT commission_pct FROM categories WHERE id = ?', [$r['category_id']]) : null];
+            'preco_cheio' => $r['valor'], 'validade_dias' => 60, 'category_id' => $r['category_id']];
         $q = Orders::quote($c, [$linha], null, (int)$user['id']);
         // Reserva o orçamento antes de criar o pedido: dois cliques não geram duas cobranças
         self::accept($r, 'site');

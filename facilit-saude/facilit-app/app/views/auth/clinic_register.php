@@ -22,8 +22,8 @@
       <div class="campo"><label for="numero">Número</label><input id="numero" name="numero" value="<?= e(old('numero')) ?>" required></div>
       <div class="campo" style="grid-column:span 2"><label for="complemento">Complemento</label><input id="complemento" name="complemento" value="<?= e(old('complemento')) ?>"></div>
       <div class="campo"><label for="bairro">Bairro</label><input id="bairro" name="bairro" value="<?= e(old('bairro')) ?>" required></div>
-      <div class="campo"><label for="cidade">Cidade</label><input id="cidade" name="cidade" value="<?= e(old('cidade', setting('cidade_padrao', 'Fortaleza'))) ?>" required></div>
-      <div class="campo"><label for="uf">UF</label><input id="uf" name="uf" maxlength="2" value="<?= e(old('uf', setting('uf_padrao', 'CE'))) ?>" required></div>
+      <div class="campo"><label for="cidade">Cidade</label><input id="cidade" name="cidade" value="<?= e(old('cidade')) ?>" required></div>
+      <div class="campo"><label for="uf">UF</label><input id="uf" name="uf" maxlength="2" value="<?= e(old('uf')) ?>" required></div>
     </div>
 
     <h2 style="margin-top:12px">Serviços que a clínica oferece</h2>
@@ -31,12 +31,12 @@
     <?php $sel = array_map('strval', (array)old('servicos', [])); ?>
     <div class="servicos-grid">
       <?php foreach ($cats as $k): ?>
-        <label class="servico"><input type="checkbox" name="servicos[]" value="<?= $k['id'] ?>" <?= in_array((string)$k['id'], $sel, true) ? 'checked' : '' ?>><?= icon($k['icone'] ?: 'tag') ?><span><?= e($k['nome']) ?><small><?= pct($k['commission_pct'] ?? $comissao) ?> de comissão</small></span></label>
+        <label class="servico"><input type="checkbox" name="servicos[]" value="<?= $k['id'] ?>" <?= in_array((string)$k['id'], $sel, true) ? 'checked' : '' ?>><?= icon($k['icone'] ?: 'tag') ?><span><?= e($k['nome']) ?></span></label>
       <?php endforeach; ?>
     </div>
     <div class="campo" style="margin-top:14px"><label for="novos_servicos">Algum serviço que não está na lista?</label>
       <input id="novos_servicos" name="novos_servicos" value="<?= e(old('novos_servicos')) ?>" placeholder="Ex.: Fisioterapia, Densitometria óssea, Audiometria">
-      <div class="ajuda">Separe por vírgula. O serviço novo é criado na hora com a comissão padrão de <?= pct($comissao) ?>.</div></div>
+      <div class="ajuda">Separe por vírgula. O serviço novo aparece no site depois da aprovação da nossa equipe.</div></div>
 
     <h2 style="margin-top:12px">Seu acesso ao painel</h2>
     <div class="grid-2">
@@ -46,7 +46,8 @@
       <div class="campo"><label for="password">Senha</label><input id="password" type="password" name="password" required minlength="8"></div>
       <div class="campo"><label for="password_confirmation">Repita a senha</label><input id="password_confirmation" type="password" name="password_confirmation" required minlength="8"></div>
     </div>
-    <label class="check campo"><input type="checkbox" name="termos" value="1" required> <span>Declaro que a clínica possui alvará e responsável técnico, e aceito os <a href="<?= url('termos') ?>" target="_blank">termos</a> e a comissão de <?= pct($comissao) ?> por venda (o percentual pode ser alterado pela plataforma com aviso prévio no painel).</span></label>
+    <label class="check campo"><input type="checkbox" name="termos" value="1" required> <span>Declaro que a clínica possui alvará e responsável técnico, e aceito os <a href="<?= url('termos') ?>" target="_blank">termos</a> . As condições comerciais são apresentadas pela nossa equipe antes da ativação.</span></label>
+    <label class="check campo"><input type="checkbox" name="privacidade" value="1" required> <span>Li a <a href="<?= url('privacidade') ?>" target="_blank">política de privacidade</a>.</span></label>
     <button class="btn btn-verde btn-lg">Enviar cadastro</button>
   </form>
 </div>

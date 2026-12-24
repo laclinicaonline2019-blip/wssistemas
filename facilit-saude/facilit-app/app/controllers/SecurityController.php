@@ -6,7 +6,7 @@ final class SecurityController
 {
     private function layout(array $u): ?string
     {
-        return in_array($u['role'], ['admin', 'clinica'], true) ? 'panel' : 'main';
+        return $u['role'] === 'admin' || ($u['role'] === 'clinica' && Auth::clinic()) ? 'panel' : 'main';
     }
 
     public function index(): void
@@ -14,7 +14,19 @@ final class SecurityController
         $u = Auth::requireLogin();
         if (empty($_SESSION['totp_novo']) && !(int)$u['totp_ativo']) $_SESSION['totp_novo'] = Security::totpSecret();
         $acessos = DB::all("SELECT acao, ip, user_agent, created_at FROM audit_log WHERE user_id = ? AND acao IN ('login.ok','login.falha','login.conta_bloqueada','2fa.falha','senha.alterada','2fa.ativado','2fa.desativado') ORDER BY id DESC LIMIT 15", [$u['id']]);
-        view('auth/security', ['u' => $u, 'secret' => $_SESSION['totp_novo'] ?? null, 'acessos' => $acessos, 'title' => 'Segurança da conta'], $this->layout($u));
+        view('auth/security', ['u' => $u, 'secret' => $_SESSION['totp_novo'] ?? null, 'reserva' => $_SESSION['totp_reserva'] ?? null, 'restam' => count(json_decode((string)$u['totp_reserva'], true) ?: []), 'acessos' => $acessos, 'title' => 'Segurança da conta'], $this->layout($u));
+        unset($_SESSION['totp_reserva']);
+    }
+
+    public function backupCodes(): void
+    {
+        $u = Auth::requireLogin();
+        Security::throttle('2fa_reserva', 6, 900);
+        if (!(int)$u['totp_ativo'] || !password_verify((string)($_POST['senha'] ?? ''), $u['password_hash'])) { flash('erro', 'Senha incorreta.'); redirect('seguranca'); }
+        $_SESSION['totp_reserva'] = Security::reservaCriar((int)$u['id']);
+        Security::audit('2fa.reserva_nova', 'user', (int)$u['id']);
+        flash('ok', 'Códigos novos criados. Os antigos não valem mais.');
+        redirect('seguranca');
     }
 
     public function password(): void
@@ -37,25 +49,25 @@ final class SecurityController
         $u = Auth::requireLogin();
         Security::throttle('2fa_setup', 8, 900);
         $secret = (string)($_SESSION['totp_novo'] ?? '');
-        if ($secret === '' || !Security::totpVerify($secret, (string)input('codigo'))) {
+        if ($secret === '' || !Security::totpUnico($u, $secret, (string)input('codigo'))) {
             flash('erro', 'Código não confere. Confira se o horário do celular está automático e tente de novo.');
             redirect('seguranca');
         }
         DB::update('users', ['totp_secret' => encrypt_secret($secret), 'totp_ativo' => 1], 'id = :id', ['id' => $u['id']]);
         unset($_SESSION['totp_novo']);
+        $_SESSION['totp_reserva'] = Security::reservaCriar((int)$u['id']);
         Security::audit('2fa.ativado', 'user', (int)$u['id']);
         flash('ok', 'Verificação em duas etapas ativada. A partir de agora o código do aplicativo será pedido no login.');
-        redirect($u['role'] === 'admin' ? 'admin' : 'seguranca');
+        redirect('seguranca');
     }
 
     public function disable2fa(): void
     {
         $u = Auth::requireLogin();
-        if ($u['role'] === 'admin' && setting('admin_2fa_obrigatorio', '0') === '1') { flash('erro', 'Para administradores a verificação em duas etapas é obrigatória.'); redirect('seguranca'); }
         if (!password_verify((string)($_POST['senha'] ?? ''), $u['password_hash'])) { flash('erro', 'Senha incorreta.'); redirect('seguranca'); }
-        DB::update('users', ['totp_secret' => null, 'totp_ativo' => 0], 'id = :id', ['id' => $u['id']]);
+        DB::update('users', ['totp_secret' => null, 'totp_ativo' => 0, 'totp_reserva' => null], 'id = :id', ['id' => $u['id']]);
         Security::audit('2fa.desativado', 'user', (int)$u['id']);
-        flash('ok', 'Verificação em duas etapas desativada.');
+        flash('ok', $u['role'] === 'cliente' ? 'Verificação em duas etapas desativada.' : 'Ligue agora a verificação no aparelho novo. Sem ela a sua conta não entra nas áreas de trabalho.');
         redirect('seguranca');
     }
 }
