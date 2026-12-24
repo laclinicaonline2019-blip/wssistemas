@@ -1,6 +1,6 @@
 <div class="cab-pag">
   <div><h1>Olá, <?= e($c['nome']) ?></h1><p>Resumo de <?= strftime_br() ?></p></div>
-  <form method="post" action="<?= url('painel/validar-voucher') ?>" style="display:flex;gap:8px">
+  <form method="post" action="<?= url('painel/validar-voucher') ?>" style="display:flex;gap:8px;flex-wrap:wrap">
     <?= csrf_field() ?><input name="voucher" placeholder="Código do voucher" maxlength="10" style="width:180px;text-transform:uppercase" aria-label="Código do voucher" required>
     <button class="btn"><?= icon('check') ?>Validar</button>
   </form>

@@ -7,7 +7,7 @@ declare(strict_types=1);
  */
 final class Documentos
 {
-    public const MAX = 10 * 1024 * 1024;
+    public const MAX = 8 * 1024 * 1024;
     public const POR_ORCAMENTO = 8;
 
     private static function pasta(): string
@@ -46,7 +46,7 @@ final class Documentos
 
     public static function guardar(int $quoteId, string $nome, string $dados): int
     {
-        if ($dados === '' || strlen($dados) > self::MAX) throw new RuntimeException('Cada arquivo pode ter até 10 MB.');
+        if ($dados === '' || strlen($dados) > self::MAX) throw new RuntimeException('Cada arquivo pode ter até 8 MB.');
         $mime = (string)(new finfo(FILEINFO_MIME_TYPE))->buffer($dados);
         if ($mime === 'application/pdf') {
             if (!str_starts_with($dados, '%PDF-') || preg_match('~/(?:JavaScript|JS|Launch|EmbeddedFile|OpenAction|AA|RichMedia)\b~', $dados)) throw new RuntimeException('Este PDF tem conteúdo ativo e não é aceito. Envie uma foto ou um PDF simples.');

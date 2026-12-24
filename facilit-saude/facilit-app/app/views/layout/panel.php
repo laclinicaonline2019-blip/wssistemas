@@ -91,12 +91,12 @@ if ($isAdmin) {
       <form method="post" action="<?= url('sair') ?>"><?= csrf_field() ?><button><?= icon('logout') ?>Sair</button></form>
     </div>
   </aside>
-  <div class="principal">
+  <main class="principal">
     <button class="btn btn-linha btn-sm menu-mobile" type="button" data-toggle-menu style="margin-bottom:12px"><?= icon('menu') ?>Menu</button>
     <?php if ($ger): ?><div class="barra-ger"><span><?= icon('shield', 'ic') ?> Você está gerenciando <strong><?= e($cl['nome']) ?></strong> como administrador. Tudo fica na auditoria.<?= (int)$cl['autoriza_admin'] ? '' : ' Preços e ofertas estão bloqueados até a clínica autorizar.' ?></span><form method="post" action="<?= url('admin/sair-da-clinica') ?>"><?= csrf_field() ?><button class="btn btn-sm">Sair da clínica</button></form></div><?php endif; ?>
     <?php foreach (flashes() as $m): ?><div class="flash flash-<?= e($m['type']) ?>" role="status"><?= e($m['msg']) ?></div><?php endforeach; ?>
     <?= $content ?>
-  </div>
+  </main>
 </div>
 <script src="<?= asset('js/app.js') ?>" defer></script>
 </body>

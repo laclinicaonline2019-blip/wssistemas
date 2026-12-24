@@ -13,9 +13,15 @@ facilit-saude-hostgator/
 ├── public_html/   → vai para a pasta public_html do cPanel (é o que o visitante acessa)
 ├── facilit-app/   → vai para a pasta do seu usuário, FORA da public_html (código, banco, logs)
 ├── LEIA-ME.md
-├── TESTES.md                     relatório de testes
-├── MATRIZ-RASTREABILIDADE.md     cada requisito: onde está e como foi testado
-└── CHECKLIST-HOMOLOGACAO.md      o que você confere antes de abrir ao público
+└── docs/
+    ├── MANUAL-ATUALIZACAO.md     já tem o site no ar? comece por aqui
+    ├── BACKUP.md e ROLLBACK.md   cópia de segurança e volta
+    ├── RELATORIO-TESTES.md       real, simulado e pendente
+    ├── RELATORIO-SEGURANCA.md
+    ├── MATRIZ-RASTREABILIDADE.md os 42 requisitos
+    ├── JURIDICO.md               pontos para o advogado, por categoria
+    ├── PENDENCIAS-EXTERNAS.md    o que depende de terceiros
+    └── CHECKLIST-HOMOLOGACAO.md  o que conferir antes de abrir ao público
 ```
 
 Deixar `facilit-app` fora da `public_html` é a principal proteção: ninguém consegue abrir o código, a senha do banco ou os logs pelo navegador.
@@ -37,7 +43,7 @@ Deixar `facilit-app` fora da `public_html` é a principal proteção: ninguém c
 7. Depois de instalar:
    - **apague** o arquivo `public_html/install.php` (o sistema já o trava, mas apagar é mais seguro);
    - abra `/home/SEU_USUARIO/facilit-app/app/config.php` e troque `mail_from` pelo e-mail criado no passo 5.
-8. Entre como administrador e vá em **Segurança da conta** → ative a **verificação em duas etapas** (Google Authenticator). Depois, em **Pagamentos e ajustes**, marque *Exigir verificação em duas etapas de todos os administradores*.
+8. Entre como administrador e vá em **Segurança da conta** → ative a **verificação em duas etapas** (Google Authenticator). O sistema exige isso de administradores e clínicas.
 
 > Usa um subdomínio ou domínio adicional? No cPanel você escolhe a pasta raiz dele: aponte para uma pasta com o conteúdo de `public_html` e deixe `facilit-app` um nível acima dela.
 
@@ -55,10 +61,14 @@ Sobre o dinheiro "cair na hora": o split é feito no momento em que o pagamento 
 
 ## 4. Comissão da plataforma
 
-- Padrão: **15%** (Admin → Taxas de comissão).
-- Pode ser diferente **por serviço** (Admin → Serviços) ou **negociada por clínica** (Admin → Clínicas → clínica).
-- Toda mudança tem **data de vigência** e as clínicas afetadas **recebem aviso no painel na hora**. Pedidos já feitos mantêm a comissão do dia da compra.
-- Quando a clínica cadastra um serviço que não existe, ele é criado já com a comissão padrão; o admin vê em *Serviços* e pode ajustar.
+O sistema usa a primeira que existir, nesta ordem: campanha, procedimento na clínica, categoria na clínica, geral da clínica, padrão da categoria, padrão da plataforma (15% de fábrica).
+
+- A filial usa a regra dela. Se não houver, usa a da matriz.
+- **Campo vazio herda. Zero é 0%.**
+- Tudo em *Admin → Clínicas → Gerenciar* e *Taxas de comissão*, com data de início, histórico e simulação.
+- Venda feita mantém a comissão do dia da compra.
+- Preencha as tarifas do seu contrato Asaas em *Taxas de comissão* e escolha o que fazer quando a comissão não cobre a tarifa: impedir a venda ou descontar da clínica (só Pix).
+- Os percentuais nunca aparecem em páginas públicas.
 
 ## Orçamentos, comissão a receber e sorteio
 
@@ -117,17 +127,14 @@ Sem o cron, a conferência dos últimos 60 dias tenta rodar quando você abre o 
 
 ## Atualizar uma instalação que já existe
 
-1. Faça backup do banco e das pastas.
-2. Guarde `facilit-app/app/config.php` e `public_html/uploads`: **não** substitua esses dois.
-3. Troque os demais arquivos pelos do pacote novo.
-4. Abra o site. As tabelas novas são criadas sozinhas e nada é apagado.
+**Não use este pacote completo por cima.** Use o zip de atualização e siga `docs/MANUAL-ATUALIZACAO.md`.
 
 ## 5. Segurança incluída
 
 - Código, configuração, banco e logs fora da pasta pública; `.htaccess` bloqueia arquivos ocultos, `.sql`, `.log`, execução de PHP em `uploads/` e varreduras comuns (wp-login, phpmyadmin, `../`, `union select`).
 - HTTPS obrigatório com HSTS; cabeçalhos CSP (nenhum script de terceiros ou embutido), anti-clickjacking e nosniff.
 - Senhas com bcrypt; política de senha forte; bloqueio da conta por 15 min após 5 erros; limite de tentativas por IP gravado no banco (login, cadastro, cupom, cartão, recuperação de senha).
-- Verificação em duas etapas (TOTP) para qualquer conta, obrigatória para admins se você ativar.
+- Verificação em duas etapas (TOTP) obrigatória para administradores e clínicas; clientes não precisam.
 - Token CSRF em todos os formulários + checagem de origem; sessão com expiração por inatividade e novo ID a cada login.
 - Todas as consultas ao banco com *prepared statements* (sem SQL injection); toda saída escapada (sem XSS).
 - Fotos enviadas são **recodificadas** (qualquer código escondido na imagem é descartado).

@@ -11,5 +11,7 @@
       </div>
       <strong><?= money($o['total']) ?></strong>
     </a>
-  <?php endforeach; endif; ?>
+  <?php endforeach; ?>
+  <?php if (count($orders) >= $n): ?><a class="btn btn-linha" href="<?= url('meus-pedidos?ate=' . ($n + 100)) ?>">Mostrar pedidos mais antigos</a><?php endif; ?>
+  <?php endif; ?>
 </div>

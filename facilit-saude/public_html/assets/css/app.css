@@ -573,3 +573,4 @@ details > summary{cursor:pointer}
 input[type=file]{max-width:100%}
 .caixa form + form,.caixa .btn + .btn{margin-top:8px}
 @media(max-width:620px){.kpis{grid-template-columns:1fr 1fr!important;gap:10px}}
+@media(max-width:360px){.principal .btn{white-space:normal;max-width:100%}.principal form[action*="voucher"]{flex-wrap:wrap}}

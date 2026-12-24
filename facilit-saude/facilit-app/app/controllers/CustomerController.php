@@ -226,10 +226,11 @@ final class CustomerController
     public function orders(): void
     {
         $u = $this->customer();
+        $n = max(50, min(2000, (int)($_GET['ate'] ?? 50)));
         $orders = DB::all('SELECT o.*, c.nome AS clinica, c.slug AS clinica_slug,
                                   (SELECT ' . DB::groupConcat('titulo') . ' FROM order_items WHERE order_id = o.id) AS itens
-                           FROM orders o JOIN clinics c ON c.id = o.clinic_id WHERE o.user_id = ? ORDER BY o.id DESC', [$u['id']]);
-        view('customer/orders', ['orders' => $orders, 'title' => 'Meus pedidos']);
+                           FROM orders o JOIN clinics c ON c.id = o.clinic_id WHERE o.user_id = ? ORDER BY o.id DESC LIMIT ' . $n, [$u['id']]);
+        view('customer/orders', ['orders' => $orders, 'n' => $n, 'title' => 'Meus pedidos']);
     }
 
     public function order(string $codigo): void

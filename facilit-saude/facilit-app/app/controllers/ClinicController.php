@@ -216,7 +216,7 @@ final class ClinicController
     public function offerToggle(string $id): void
     {
         $c = Auth::requireClinic();
-        DB::run('UPDATE offers SET ativo = 1 - ativo, updated_at = ? WHERE id = ? AND clinic_id = ?', [now(), (int)$id, $c['id']]);
+        if (!DB::run('UPDATE offers SET ativo = 1 - ativo, updated_at = ? WHERE id = ? AND clinic_id = ?', [now(), (int)$id, $c['id']])->rowCount()) abort(404);
         back();
     }
 
@@ -264,7 +264,7 @@ final class ClinicController
     public function doctorToggle(string $id): void
     {
         $c = Auth::requireClinic();
-        DB::run('UPDATE doctors SET ativo = 1 - ativo WHERE id = ? AND clinic_id = ?', [(int)$id, $c['id']]);
+        if (!DB::run('UPDATE doctors SET ativo = 1 - ativo WHERE id = ? AND clinic_id = ?', [(int)$id, $c['id']])->rowCount()) abort(404);
         back();
     }
 
